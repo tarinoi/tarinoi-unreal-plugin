@@ -233,6 +233,7 @@ void UTarinoiRuntime::StartDialogue(const FString& CollectionId, const FString& 
 		return;
 	}
 
+	FlushVisits();
 	State = ETarinoiDialogueState::Idle;
 	CurrentCollectionId = CollectionId;
 	Visited.Reset();
@@ -268,10 +269,12 @@ void UTarinoiRuntime::Advance()
 		return;
 	}
 
+	FlushVisits();
 	const TSharedPtr<FJsonObject> Card = CurrentCard;
 	const FString CardId = CurrentCardId;
 	const FString CollectionId = CurrentCollectionId;
 	State = ETarinoiDialogueState::Idle;
+	RecordVisit(CardId);
 	FollowConnections(Card, CardId, CollectionId);
 }
 
@@ -294,11 +297,15 @@ void UTarinoiRuntime::SelectChoice(int32 Index)
 	Choices.Reset();
 	SessionSeen.Add(Chosen.CardId);
 
+	// The line as the player saw it, before the card's own functions change state.
+	const FTarinoiDialogueLine Line = MakeLine(Chosen.Card, Chosen.CardId, Chosen.CollectionId, &Chosen.Line);
+
 	// Functions run only for the option actually taken: running the others would fire their
 	// side effects for lines the player never saw.
 	EvalCardFunctions(Chosen.Card, Chosen.CardId);
+	RecordVisit(Chosen.CardId);
 
-	OnChoiceMade.Broadcast(MakeLine(Chosen.Card, Chosen.CardId, Chosen.CollectionId));
+	OnChoiceMade.Broadcast(Line);
 	FollowConnections(Chosen.Card, Chosen.CardId, Chosen.CollectionId);
 }
 
@@ -401,7 +408,7 @@ void UTarinoiRuntime::LoadAndProcessCard(const FString& CollectionId, const FStr
 void UTarinoiRuntime::ProcessCard(const TSharedPtr<FJsonObject>& Card, const FString& CardId, const FString& CollectionId)
 {
 	const FString Condition = InputCondition(Card);
-	if (!Condition.IsEmpty() && !EvalGuarded(Condition, FString::Printf(TEXT("input_pin on card '%s'"), *CardId)))
+	if (!Condition.IsEmpty() && !EvalGuarded(Condition, Card, CardId))
 	{
 		// The card refused entry: walk on from it rather than stopping.
 		FollowConnections(Card, CardId, CollectionId);
@@ -415,6 +422,7 @@ void UTarinoiRuntime::ProcessCard(const TSharedPtr<FJsonObject>& Card, const FSt
 	if (BaseRef != TEXT("line"))
 	{
 		EvalCardFunctions(Card, CardId);
+		RecordVisit(CardId);
 	}
 
 	if (BaseRef == TEXT("line"))
@@ -456,10 +464,14 @@ void UTarinoiRuntime::ProcessLine(const TSharedPtr<FJsonObject>& Card, const FSt
 		Choices = {MakeChoice(Card, CardId, CollectionId, 0)};
 		State = ETarinoiDialogueState::PcChoice;
 		Visited.Reset();
+		FlushVisits();
 		OnChoicesReady.Broadcast(Choices);
 		return;
 	}
 
+	// The line's values are filled in before its own functions run, so the text reflects the
+	// state the player is reacting to.
+	const FTarinoiDialogueLine Line = MakeLine(Card, CardId, CollectionId);
 	EvalCardFunctions(Card, CardId);
 
 	// An NPC line counts as seen the moment it is displayed; a PC line once it is chosen.
@@ -470,14 +482,15 @@ void UTarinoiRuntime::ProcessLine(const TSharedPtr<FJsonObject>& Card, const FSt
 	CurrentCardId = CardId;
 	CurrentCollectionId = CollectionId;
 	Visited.Reset();
-	OnLineReady.Broadcast(MakeLine(Card, CardId, CollectionId));
+	FlushVisits();
+	OnLineReady.Broadcast(Line);
 }
 
 void UTarinoiRuntime::FollowConnections(const TSharedPtr<FJsonObject>& Card, const FString& CardId, const FString& CollectionId)
 {
 	if (Dispatcher.IsValid())
 	{
-		Dispatcher->SetContextCard(Card);
+		Dispatcher->SetContextCard(Card, CardId);
 	}
 
 	const TArray<TSharedPtr<FJsonValue>>* Connections = TarinoiJson::Arr(Card, TEXT("connections"));
@@ -598,6 +611,7 @@ void UTarinoiRuntime::FollowNamedPins(const TSharedPtr<FJsonObject>& Card, const
 	CurrentCardId = CardId;
 	CurrentCollectionId = CollectionId;
 	State = ETarinoiDialogueState::AwaitingPin;
+	FlushVisits();
 
 	TArray<FString> Pins;
 	for (const TPair<FString, FString>& Pin : NamedPins)
@@ -617,6 +631,7 @@ void UTarinoiRuntime::ShowSystemLine(const FString& CollectionId, const FString&
 	CurrentCardId = FTarinoiDialogueLine::SystemCardId;
 	CurrentCollectionId = CollectionId;
 	State = ETarinoiDialogueState::NpcLine;
+	FlushVisits();
 
 	FTarinoiDialogueLine Line;
 	Line.CardId = FTarinoiDialogueLine::SystemCardId;
@@ -624,6 +639,7 @@ void UTarinoiRuntime::ShowSystemLine(const FString& CollectionId, const FString&
 	Line.EntityRef = TEXT("system");
 	Line.LineMode = TEXT("system");
 	Line.Line = Message;
+	Line.LineRaw = Message;
 	Line.bIsSystem = true;
 	Line.DataJson = MakeShared<FJsonObject>();
 	OnLineReady.Broadcast(Line);
@@ -660,7 +676,7 @@ void UTarinoiRuntime::BuildChoicesFromTargets(const TArray<FString>& TargetIds, 
 		}
 
 		const FString Condition = InputCondition(Card);
-		if (!Condition.IsEmpty() && !EvalGuarded(Condition, FString::Printf(TEXT("input_pin on card '%s'"), *TargetId)))
+		if (!Condition.IsEmpty() && !EvalGuarded(Condition, Card, TargetId))
 		{
 			continue;
 		}
@@ -708,6 +724,7 @@ void UTarinoiRuntime::BuildChoicesFromTargets(const TArray<FString>& TargetIds, 
 
 	State = ETarinoiDialogueState::PcChoice;
 	Visited.Reset();
+	FlushVisits();
 	OnChoicesReady.Broadcast(Choices);
 }
 
@@ -809,6 +826,7 @@ bool UTarinoiRuntime::CheckLoop(const FString& CardId)
 
 void UTarinoiRuntime::FinishDialogue()
 {
+	FlushVisits();
 	State = ETarinoiDialogueState::Idle;
 
 	if (HistoryStore.GetObject() && !SessionStartCardId.IsEmpty())
@@ -854,10 +872,14 @@ void UTarinoiRuntime::EvalCardFunctions(const TSharedPtr<FJsonObject>& Card, con
 		int32 Order;
 	};
 
+	// A side effect is a data value that is, as a whole, one Fn.* call. A line's text is never
+	// one, even when its {{ }} values call functions.
+	const bool bIsLine = TarinoiJson::Str(Card, TEXT("base_ref")) == TEXT("line");
 	TArray<FCall> Calls;
 	for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : Data->Values)
 	{
-		if (Field.Value.IsValid() && Field.Value->Type == EJson::String && Field.Value->AsString().StartsWith(TEXT("Fn."), ESearchCase::CaseSensitive))
+		if (Field.Value.IsValid() && Field.Value->Type == EJson::String && !(bIsLine && Field.Key == TEXT("line"))
+			&& IsSideEffect(Field.Value->AsString()))
 		{
 			const int32* Position = Order.Find(Field.Key);
 			Calls.Add({Field.Key, Field.Value->AsString(), Position ? *Position : MAX_int32});
@@ -865,6 +887,7 @@ void UTarinoiRuntime::EvalCardFunctions(const TSharedPtr<FJsonObject>& Card, con
 	}
 
 	Algo::StableSort(Calls, [](const FCall& A, const FCall& B) { return A.Order < B.Order; });
+	Dispatcher->SetContextCard(Card, CardId);
 
 	for (const FCall& Call : Calls)
 	{
@@ -885,17 +908,63 @@ void UTarinoiRuntime::EvalCardFunctions(const TSharedPtr<FJsonObject>& Card, con
 	}
 }
 
-bool UTarinoiRuntime::EvalGuarded(const FString& Condition, const FString& Where)
+bool UTarinoiRuntime::EvalGuarded(const FString& Condition, const TSharedPtr<FJsonObject>& Card, const FString& CardId)
 {
 	// A '$' means a template was never filled in. Failing it would silently hide content while
 	// the author is still working, so it passes with a warning instead.
 	if (Condition.Contains(TEXT("$")))
 	{
-		UE_LOG(LogTarinoi, Warning, TEXT("Runtime: unfilled template in the condition on %s (%s); treating it as met."), *Where, *Condition);
+		UE_LOG(LogTarinoi, Warning, TEXT("Runtime: unfilled template in the condition on input_pin on card '%s' (%s); treating it as met."),
+			*CardId, *Condition);
 		return true;
 	}
 
-	return Dispatcher.IsValid() && Dispatcher->EvalCondition(Condition);
+	if (!Dispatcher.IsValid())
+	{
+		return false;
+	}
+	Dispatcher->SetContextCard(Card, CardId);
+	return Dispatcher->EvalCondition(Condition);
+}
+
+bool UTarinoiRuntime::IsSideEffect(const FString& Value)
+{
+	// An unfilled template ($) counts, so that it is reported rather than ignored.
+	return Dispatcher->IsCallExpression(Value)
+		|| (Value.StartsWith(TEXT("Fn."), ESearchCase::CaseSensitive) && Value.Contains(TEXT("$")));
+}
+
+FString UTarinoiRuntime::RenderLine(const TSharedPtr<FJsonObject>& Card, const FString& CardId) const
+{
+	const FString Raw = TarinoiJson::Str(TarinoiJson::Obj(Card, TEXT("data")), TEXT("line"));
+	if (!Dispatcher.IsValid() || !Raw.Contains(TEXT("{{"), ESearchCase::CaseSensitive))
+	{
+		return Raw;
+	}
+	Dispatcher->SetContextCard(Card, CardId);
+	return Dispatcher->RenderLine(Raw);
+}
+
+void UTarinoiRuntime::RecordVisit(const FString& CardId)
+{
+	if (!CardId.IsEmpty() && CardId != FTarinoiDialogueLine::SystemCardId)
+	{
+		PendingVisits.Add(CardId);
+	}
+}
+
+void UTarinoiRuntime::FlushVisits()
+{
+	for (const FString& CardId : PendingVisits)
+	{
+		VisitCounts.FindOrAdd(CardId) += 1;
+	}
+	PendingVisits.Reset();
+}
+
+FString UTarinoiRuntime::GetContextCardId() const
+{
+	return Dispatcher.IsValid() ? Dispatcher->GetContextCardId() : FString();
 }
 
 // -----------------------------------------------------------------------------
@@ -923,6 +992,83 @@ void UTarinoiRuntime::LoadGlobalCache()
 	{
 		Dispatcher->SetLists(Lists);
 	}
+	LoadExpressionContext();
+}
+
+void UTarinoiRuntime::LoadExpressionContext()
+{
+	if (!Dispatcher.IsValid())
+	{
+		return;
+	}
+
+	// Declared variable types (for unset variables) and function effects (lines call only pure
+	// functions), keyed "collection.name".
+	TTarinoiMap<FString> VariableTypes;
+	TTarinoiMap<FString> FunctionEffects;
+	TArray<FTarinoiDocumentRow> Declarations;
+	Database->Query(TEXT("SELECT * FROM documents WHERE document_type IN ('variable-declaration', 'function-declaration')"), {},
+		[&Declarations](const FTarinoiSqlRow& Row) { Declarations.Add(FTarinoiDocumentRow::FromSql(Row)); });
+	for (const FTarinoiDocumentRow& Row : TarinoiLayerFilter::Merge(Declarations, Database->bCommittedOnly))
+	{
+		const TSharedPtr<FJsonObject> Payload = TarinoiJson::Parse(Row.Payload);
+		const FString* Group = CollectionIdentifiers.Find(Row.CollectionId);
+		if (!Payload.IsValid() || !Group || Group->IsEmpty())
+		{
+			continue;
+		}
+		const FString Key = *Group + TEXT(".") + Row.Identifier;
+		if (Row.DocumentType == TEXT("variable-declaration"))
+		{
+			VariableTypes.Add(Key, TarinoiJson::Str(Payload, TEXT("data_type")));
+		}
+		else
+		{
+			FunctionEffects.Add(Key, TarinoiJson::Str(Payload, TEXT("function_effect")));
+		}
+	}
+
+	// Entities with their templates, for Ent.*, keyed "template/group/identifier".
+	TTarinoiMap<TSharedPtr<FJsonObject>> Templates;
+	TArray<FTarinoiDocumentRow> TemplateRows;
+	Database->Query(TEXT("SELECT * FROM documents WHERE document_type = 'entity-template'"), {},
+		[&TemplateRows](const FTarinoiSqlRow& Row) { TemplateRows.Add(FTarinoiDocumentRow::FromSql(Row)); });
+	for (const FTarinoiDocumentRow& Row : TarinoiLayerFilter::Merge(TemplateRows, Database->bCommittedOnly))
+	{
+		const TSharedPtr<FJsonObject> Payload = TarinoiJson::Parse(Row.Payload);
+		if (Payload.IsValid() && !Row.Identifier.IsEmpty())
+		{
+			Templates.Add(Row.Identifier, Payload);
+		}
+	}
+
+	FTarinoiEntities EntityIndex;
+	TArray<FTarinoiDocumentRow> EntityRows;
+	Database->Query(TEXT("SELECT * FROM documents WHERE document_type = 'entity'"), {},
+		[&EntityRows](const FTarinoiSqlRow& Row) { EntityRows.Add(FTarinoiDocumentRow::FromSql(Row)); });
+	for (const FTarinoiDocumentRow& Row : TarinoiLayerFilter::Merge(EntityRows, Database->bCommittedOnly))
+	{
+		const TSharedPtr<FJsonObject> Payload = TarinoiJson::Parse(Row.Payload);
+		const TSharedPtr<FJsonObject>* Collection = Collections.Find(Row.CollectionId);
+		if (!Payload.IsValid() || Row.Identifier.IsEmpty() || !Collection)
+		{
+			continue;
+		}
+		const FString TemplateRef = TarinoiJson::Str(TarinoiJson::Obj(*Collection, TEXT("template_opts")), TEXT("template_ref"));
+		const FString Group = CollectionIdentifiers.FindRef(Row.CollectionId);
+
+		FTarinoiEntityEntry Entry;
+		Entry.Document = MakeShared<FJsonObject>();
+		Entry.Document->SetStringField(TEXT("identifier"), Row.Identifier);
+		Entry.Document->SetObjectField(TEXT("payload"), Payload);
+		const TSharedPtr<FJsonObject>* Template = Templates.Find(TemplateRef);
+		Entry.Template = Template ? *Template : MakeShared<FJsonObject>();
+		EntityIndex.Add(TemplateRef + TEXT("/") + Group + TEXT("/") + Row.Identifier, Entry);
+	}
+
+	Dispatcher->SetVariableTypes(VariableTypes);
+	Dispatcher->SetFunctionEffects(FunctionEffects);
+	Dispatcher->SetEntities(EntityIndex);
 }
 
 void UTarinoiRuntime::LoadCollections()
@@ -1102,14 +1248,16 @@ FTarinoiDialogueChoice UTarinoiRuntime::MakeChoice(const TSharedPtr<FJsonObject>
 	Choice.CollectionId = CollectionId;
 	Choice.EntityRef = TarinoiJson::Str(Card, TEXT("entity_ref"));
 	Choice.LineMode = TarinoiJson::Str(Card, TEXT("line_mode"));
-	Choice.Line = TarinoiJson::Str(Data, TEXT("line"));
+	Choice.Line = RenderLine(Card, CardId);
+	Choice.LineRaw = TarinoiJson::Str(Data, TEXT("line"));
 	Choice.Data = DataStrings(Data);
 	Choice.bVisited = SessionSeen.Contains(CardId);
 	Choice.Card = Card;
 	return Choice;
 }
 
-FTarinoiDialogueLine UTarinoiRuntime::MakeLine(const TSharedPtr<FJsonObject>& Card, const FString& CardId, const FString& CollectionId) const
+FTarinoiDialogueLine UTarinoiRuntime::MakeLine(const TSharedPtr<FJsonObject>& Card, const FString& CardId, const FString& CollectionId,
+	const FString* RenderedLine) const
 {
 	const FString EntityRef = TarinoiJson::Str(Card, TEXT("entity_ref"));
 	const FString EntityLabel = TarinoiJson::Str(GetEntityPayload(EntityRef), TEXT("label"));
@@ -1122,7 +1270,8 @@ FTarinoiDialogueLine UTarinoiRuntime::MakeLine(const TSharedPtr<FJsonObject>& Ca
 	Line.EntityRef = EntityRef;
 	Line.EntityLabel = EntityLabel.IsEmpty() ? EntityRef : EntityLabel;
 	Line.LineMode = Mode.IsEmpty() ? FString(TEXT("inherit")) : Mode;
-	Line.Line = TarinoiJson::Str(Data, TEXT("line"));
+	Line.Line = RenderedLine ? *RenderedLine : RenderLine(Card, CardId);
+	Line.LineRaw = TarinoiJson::Str(Data, TEXT("line"));
 	Line.BaseRef = TarinoiJson::Str(Card, TEXT("base_ref"));
 	Line.TemplateRef = TarinoiJson::Str(Card, TEXT("template_ref"));
 	Line.Data = DataStrings(Data);

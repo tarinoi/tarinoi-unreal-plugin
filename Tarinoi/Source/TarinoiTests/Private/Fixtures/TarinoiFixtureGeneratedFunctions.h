@@ -67,6 +67,48 @@ class TARINOITESTS_API UTarinoiFixtureTarinoiFunctions : public UTarinoiFunction
 
 public:
 	/**
+	 * Abs(n) -> number
+	 * Effect: pure
+	 */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Tarinoi|Fn.tarinoi")
+	double Abs(const FTarinoiValue& N);
+
+	/**
+	 * CardVisitCount(card) -> number
+	 * Effect: pure
+	 */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Tarinoi|Fn.tarinoi")
+	double CardVisitCount(const FTarinoiValue& Card);
+
+	/**
+	 * CardVisited(card) -> boolean
+	 * Effect: pure
+	 */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Tarinoi|Fn.tarinoi")
+	bool CardVisited(const FTarinoiValue& Card);
+
+	/**
+	 * Ceiling(n) -> number
+	 * Effect: pure
+	 */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Tarinoi|Fn.tarinoi")
+	double Ceiling(const FTarinoiValue& N);
+
+	/**
+	 * Chance(probability) -> boolean
+	 * Effect: pure
+	 */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Tarinoi|Fn.tarinoi")
+	bool Chance(const FTarinoiValue& Probability);
+
+	/**
+	 * Clamp(n, min, max) -> number
+	 * Effect: pure
+	 */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Tarinoi|Fn.tarinoi")
+	double Clamp(const FTarinoiValue& N, const FTarinoiValue& Min, const FTarinoiValue& Max);
+
+	/**
 	 * ClearFlag(flagRef) -> void
 	 * Effect: mutation
 	 */
@@ -81,11 +123,32 @@ public:
 	bool FlagIsSet(const FTarinoiValue& FlagRef);
 
 	/**
+	 * Floor(n) -> number
+	 * Effect: pure
+	 */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Tarinoi|Fn.tarinoi")
+	double Floor(const FTarinoiValue& N);
+
+	/**
 	 * IncrementCounter(counterRef, delta) -> void
 	 * Effect: mutation
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Tarinoi|Fn.tarinoi")
 	void IncrementCounter(const FTarinoiValue& CounterRef, const FTarinoiValue& Delta);
+
+	/**
+	 * Max(a, b) -> number
+	 * Effect: pure
+	 */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Tarinoi|Fn.tarinoi")
+	double Max(const FTarinoiValue& A, const FTarinoiValue& B);
+
+	/**
+	 * Min(a, b) -> number
+	 * Effect: pure
+	 */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Tarinoi|Fn.tarinoi")
+	double Min(const FTarinoiValue& A, const FTarinoiValue& B);
 
 	/**
 	 * NumberAtLeast(a, b) -> boolean
@@ -123,6 +186,41 @@ public:
 	bool NumberLessThan(const FTarinoiValue& A, const FTarinoiValue& B);
 
 	/**
+	 * NumberToString(n) -> string
+	 * Effect: pure
+	 */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Tarinoi|Fn.tarinoi")
+	FString NumberToString(const FTarinoiValue& N);
+
+	/**
+	 * Random() -> number
+	 * Effect: pure
+	 */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Tarinoi|Fn.tarinoi")
+	double Random();
+
+	/**
+	 * RandomInteger(min, max) -> number
+	 * Effect: pure
+	 */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Tarinoi|Fn.tarinoi")
+	double RandomInteger(const FTarinoiValue& Min, const FTarinoiValue& Max);
+
+	/**
+	 * Round(n) -> number
+	 * Effect: pure
+	 */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Tarinoi|Fn.tarinoi")
+	double Round(const FTarinoiValue& N);
+
+	/**
+	 * RoundToPlaces(n, places) -> number
+	 * Effect: pure
+	 */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Tarinoi|Fn.tarinoi")
+	double RoundToPlaces(const FTarinoiValue& N, const FTarinoiValue& Places);
+
+	/**
 	 * SetCounter(counterRef, value) -> void
 	 * Effect: mutation
 	 */
@@ -135,6 +233,13 @@ public:
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Tarinoi|Fn.tarinoi")
 	void SetFlag(const FTarinoiValue& FlagRef);
+
+	/**
+	 * SetFlagTo(flagRef, value) -> void
+	 * Effect: mutation
+	 */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Tarinoi|Fn.tarinoi")
+	void SetFlagTo(const FTarinoiValue& FlagRef, const FTarinoiValue& Value);
 
 	/**
 	 * SetText(textRef, value) -> void
@@ -151,11 +256,25 @@ public:
 	bool StringEquals(const FTarinoiValue& A, const FTarinoiValue& B);
 
 	/**
+	 * StringToNumber(s) -> number
+	 * Effect: pure
+	 */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Tarinoi|Fn.tarinoi")
+	double StringToNumber(const FTarinoiValue& S);
+
+	/**
 	 * ToggleFlag(flagRef) -> void
 	 * Effect: mutation
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Tarinoi|Fn.tarinoi")
 	void ToggleFlag(const FTarinoiValue& FlagRef);
+
+	/**
+	 * Truncate(n) -> number
+	 * Effect: pure
+	 */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Tarinoi|Fn.tarinoi")
+	double Truncate(const FTarinoiValue& N);
 
 	virtual bool HasFunction(FName Name) const override;
 	virtual bool TryInvoke(FName Name, const TArray<FTarinoiValue>& Args, FTarinoiValue& OutResult) override;

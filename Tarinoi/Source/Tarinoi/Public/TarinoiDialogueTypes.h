@@ -51,8 +51,13 @@ struct TARINOI_API FTarinoiDialogueLine
 	UPROPERTY(BlueprintReadOnly, Category = "Tarinoi")
 	FString LineMode;
 
+	/** The line's text, with its {{ … }} values filled in. */
 	UPROPERTY(BlueprintReadOnly, Category = "Tarinoi")
 	FString Line;
+
+	/** The line's text as written, {{ … }} values unrendered. */
+	UPROPERTY(BlueprintReadOnly, Category = "Tarinoi")
+	FString LineRaw;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Tarinoi")
 	FString BaseRef;
@@ -97,8 +102,13 @@ struct TARINOI_API FTarinoiDialogueChoice
 	UPROPERTY(BlueprintReadOnly, Category = "Tarinoi")
 	FString LineMode;
 
+	/** The line's text, with its {{ … }} values filled in. */
 	UPROPERTY(BlueprintReadOnly, Category = "Tarinoi")
 	FString Line;
+
+	/** The line's text as written, {{ … }} values unrendered. */
+	UPROPERTY(BlueprintReadOnly, Category = "Tarinoi")
+	FString LineRaw;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Tarinoi")
 	TMap<FString, FString> Data;

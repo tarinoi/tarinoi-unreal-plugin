@@ -111,6 +111,42 @@ bool UTarinoiFixtureGlobalFunctions::TryInvoke(FName Name, const TArray<FTarinoi
 	return false;
 }
 
+double UTarinoiFixtureTarinoiFunctions::Abs_Implementation(const FTarinoiValue& N)
+{
+	LogUnimplemented(TEXT("Abs"));
+	return 0.0;
+}
+
+double UTarinoiFixtureTarinoiFunctions::CardVisitCount_Implementation(const FTarinoiValue& Card)
+{
+	LogUnimplemented(TEXT("CardVisitCount"));
+	return 0.0;
+}
+
+bool UTarinoiFixtureTarinoiFunctions::CardVisited_Implementation(const FTarinoiValue& Card)
+{
+	LogUnimplemented(TEXT("CardVisited"));
+	return false;
+}
+
+double UTarinoiFixtureTarinoiFunctions::Ceiling_Implementation(const FTarinoiValue& N)
+{
+	LogUnimplemented(TEXT("Ceiling"));
+	return 0.0;
+}
+
+bool UTarinoiFixtureTarinoiFunctions::Chance_Implementation(const FTarinoiValue& Probability)
+{
+	LogUnimplemented(TEXT("Chance"));
+	return false;
+}
+
+double UTarinoiFixtureTarinoiFunctions::Clamp_Implementation(const FTarinoiValue& N, const FTarinoiValue& Min, const FTarinoiValue& Max)
+{
+	LogUnimplemented(TEXT("Clamp"));
+	return 0.0;
+}
+
 void UTarinoiFixtureTarinoiFunctions::ClearFlag_Implementation(const FTarinoiValue& FlagRef)
 {
 	LogUnimplemented(TEXT("ClearFlag"));
@@ -122,9 +158,27 @@ bool UTarinoiFixtureTarinoiFunctions::FlagIsSet_Implementation(const FTarinoiVal
 	return false;
 }
 
+double UTarinoiFixtureTarinoiFunctions::Floor_Implementation(const FTarinoiValue& N)
+{
+	LogUnimplemented(TEXT("Floor"));
+	return 0.0;
+}
+
 void UTarinoiFixtureTarinoiFunctions::IncrementCounter_Implementation(const FTarinoiValue& CounterRef, const FTarinoiValue& Delta)
 {
 	LogUnimplemented(TEXT("IncrementCounter"));
+}
+
+double UTarinoiFixtureTarinoiFunctions::Max_Implementation(const FTarinoiValue& A, const FTarinoiValue& B)
+{
+	LogUnimplemented(TEXT("Max"));
+	return 0.0;
+}
+
+double UTarinoiFixtureTarinoiFunctions::Min_Implementation(const FTarinoiValue& A, const FTarinoiValue& B)
+{
+	LogUnimplemented(TEXT("Min"));
+	return 0.0;
 }
 
 bool UTarinoiFixtureTarinoiFunctions::NumberAtLeast_Implementation(const FTarinoiValue& A, const FTarinoiValue& B)
@@ -157,6 +211,36 @@ bool UTarinoiFixtureTarinoiFunctions::NumberLessThan_Implementation(const FTarin
 	return false;
 }
 
+FString UTarinoiFixtureTarinoiFunctions::NumberToString_Implementation(const FTarinoiValue& N)
+{
+	LogUnimplemented(TEXT("NumberToString"));
+	return FString();
+}
+
+double UTarinoiFixtureTarinoiFunctions::Random_Implementation()
+{
+	LogUnimplemented(TEXT("Random"));
+	return 0.0;
+}
+
+double UTarinoiFixtureTarinoiFunctions::RandomInteger_Implementation(const FTarinoiValue& Min, const FTarinoiValue& Max)
+{
+	LogUnimplemented(TEXT("RandomInteger"));
+	return 0.0;
+}
+
+double UTarinoiFixtureTarinoiFunctions::Round_Implementation(const FTarinoiValue& N)
+{
+	LogUnimplemented(TEXT("Round"));
+	return 0.0;
+}
+
+double UTarinoiFixtureTarinoiFunctions::RoundToPlaces_Implementation(const FTarinoiValue& N, const FTarinoiValue& Places)
+{
+	LogUnimplemented(TEXT("RoundToPlaces"));
+	return 0.0;
+}
+
 void UTarinoiFixtureTarinoiFunctions::SetCounter_Implementation(const FTarinoiValue& CounterRef, const FTarinoiValue& Value)
 {
 	LogUnimplemented(TEXT("SetCounter"));
@@ -165,6 +249,11 @@ void UTarinoiFixtureTarinoiFunctions::SetCounter_Implementation(const FTarinoiVa
 void UTarinoiFixtureTarinoiFunctions::SetFlag_Implementation(const FTarinoiValue& FlagRef)
 {
 	LogUnimplemented(TEXT("SetFlag"));
+}
+
+void UTarinoiFixtureTarinoiFunctions::SetFlagTo_Implementation(const FTarinoiValue& FlagRef, const FTarinoiValue& Value)
+{
+	LogUnimplemented(TEXT("SetFlagTo"));
 }
 
 void UTarinoiFixtureTarinoiFunctions::SetText_Implementation(const FTarinoiValue& TextRef, const FTarinoiValue& Value)
@@ -178,27 +267,56 @@ bool UTarinoiFixtureTarinoiFunctions::StringEquals_Implementation(const FTarinoi
 	return false;
 }
 
+double UTarinoiFixtureTarinoiFunctions::StringToNumber_Implementation(const FTarinoiValue& S)
+{
+	LogUnimplemented(TEXT("StringToNumber"));
+	return 0.0;
+}
+
 void UTarinoiFixtureTarinoiFunctions::ToggleFlag_Implementation(const FTarinoiValue& FlagRef)
 {
 	LogUnimplemented(TEXT("ToggleFlag"));
 }
 
+double UTarinoiFixtureTarinoiFunctions::Truncate_Implementation(const FTarinoiValue& N)
+{
+	LogUnimplemented(TEXT("Truncate"));
+	return 0.0;
+}
+
 bool UTarinoiFixtureTarinoiFunctions::HasFunction(FName Name) const
 {
 	static const FName Names[] = {
+		FName(TEXT("Abs")),
+		FName(TEXT("CardVisitCount")),
+		FName(TEXT("CardVisited")),
+		FName(TEXT("Ceiling")),
+		FName(TEXT("Chance")),
+		FName(TEXT("Clamp")),
 		FName(TEXT("ClearFlag")),
 		FName(TEXT("FlagIsSet")),
+		FName(TEXT("Floor")),
 		FName(TEXT("IncrementCounter")),
+		FName(TEXT("Max")),
+		FName(TEXT("Min")),
 		FName(TEXT("NumberAtLeast")),
 		FName(TEXT("NumberAtMost")),
 		FName(TEXT("NumberEquals")),
 		FName(TEXT("NumberGreaterThan")),
 		FName(TEXT("NumberLessThan")),
+		FName(TEXT("NumberToString")),
+		FName(TEXT("Random")),
+		FName(TEXT("RandomInteger")),
+		FName(TEXT("Round")),
+		FName(TEXT("RoundToPlaces")),
 		FName(TEXT("SetCounter")),
 		FName(TEXT("SetFlag")),
+		FName(TEXT("SetFlagTo")),
 		FName(TEXT("SetText")),
 		FName(TEXT("StringEquals")),
+		FName(TEXT("StringToNumber")),
 		FName(TEXT("ToggleFlag")),
+		FName(TEXT("Truncate")),
 	};
 	for (const FName& Known : Names)
 	{
@@ -215,6 +333,66 @@ bool UTarinoiFixtureTarinoiFunctions::TryInvoke(FName Name, const TArray<FTarino
 	// A plain dispatch on the authored name, calling each BlueprintNativeEvent, so a
 	// Blueprint override is reached the same way as a C++ one.
 	OutResult = FTarinoiValue();
+
+	static const FName NameAbs(TEXT("Abs"));
+	if (Name == NameAbs)
+	{
+		if (ArityMatches(Name, Args, 1))
+		{
+			OutResult = FTarinoiValue::MakeNumber(Abs(Args[0]));
+		}
+		return true;
+	}
+
+	static const FName NameCardVisitCount(TEXT("CardVisitCount"));
+	if (Name == NameCardVisitCount)
+	{
+		if (ArityMatches(Name, Args, 1))
+		{
+			OutResult = FTarinoiValue::MakeNumber(CardVisitCount(Args[0]));
+		}
+		return true;
+	}
+
+	static const FName NameCardVisited(TEXT("CardVisited"));
+	if (Name == NameCardVisited)
+	{
+		if (ArityMatches(Name, Args, 1))
+		{
+			OutResult = FTarinoiValue::MakeBool(CardVisited(Args[0]));
+		}
+		return true;
+	}
+
+	static const FName NameCeiling(TEXT("Ceiling"));
+	if (Name == NameCeiling)
+	{
+		if (ArityMatches(Name, Args, 1))
+		{
+			OutResult = FTarinoiValue::MakeNumber(Ceiling(Args[0]));
+		}
+		return true;
+	}
+
+	static const FName NameChance(TEXT("Chance"));
+	if (Name == NameChance)
+	{
+		if (ArityMatches(Name, Args, 1))
+		{
+			OutResult = FTarinoiValue::MakeBool(Chance(Args[0]));
+		}
+		return true;
+	}
+
+	static const FName NameClamp(TEXT("Clamp"));
+	if (Name == NameClamp)
+	{
+		if (ArityMatches(Name, Args, 3))
+		{
+			OutResult = FTarinoiValue::MakeNumber(Clamp(Args[0], Args[1], Args[2]));
+		}
+		return true;
+	}
 
 	static const FName NameClearFlag(TEXT("ClearFlag"));
 	if (Name == NameClearFlag)
@@ -236,12 +414,42 @@ bool UTarinoiFixtureTarinoiFunctions::TryInvoke(FName Name, const TArray<FTarino
 		return true;
 	}
 
+	static const FName NameFloor(TEXT("Floor"));
+	if (Name == NameFloor)
+	{
+		if (ArityMatches(Name, Args, 1))
+		{
+			OutResult = FTarinoiValue::MakeNumber(Floor(Args[0]));
+		}
+		return true;
+	}
+
 	static const FName NameIncrementCounter(TEXT("IncrementCounter"));
 	if (Name == NameIncrementCounter)
 	{
 		if (ArityMatches(Name, Args, 2))
 		{
 			IncrementCounter(Args[0], Args[1]);
+		}
+		return true;
+	}
+
+	static const FName NameMax(TEXT("Max"));
+	if (Name == NameMax)
+	{
+		if (ArityMatches(Name, Args, 2))
+		{
+			OutResult = FTarinoiValue::MakeNumber(Max(Args[0], Args[1]));
+		}
+		return true;
+	}
+
+	static const FName NameMin(TEXT("Min"));
+	if (Name == NameMin)
+	{
+		if (ArityMatches(Name, Args, 2))
+		{
+			OutResult = FTarinoiValue::MakeNumber(Min(Args[0], Args[1]));
 		}
 		return true;
 	}
@@ -296,6 +504,56 @@ bool UTarinoiFixtureTarinoiFunctions::TryInvoke(FName Name, const TArray<FTarino
 		return true;
 	}
 
+	static const FName NameNumberToString(TEXT("NumberToString"));
+	if (Name == NameNumberToString)
+	{
+		if (ArityMatches(Name, Args, 1))
+		{
+			OutResult = FTarinoiValue::MakeString(NumberToString(Args[0]));
+		}
+		return true;
+	}
+
+	static const FName NameRandom(TEXT("Random"));
+	if (Name == NameRandom)
+	{
+		if (ArityMatches(Name, Args, 0))
+		{
+			OutResult = FTarinoiValue::MakeNumber(Random());
+		}
+		return true;
+	}
+
+	static const FName NameRandomInteger(TEXT("RandomInteger"));
+	if (Name == NameRandomInteger)
+	{
+		if (ArityMatches(Name, Args, 2))
+		{
+			OutResult = FTarinoiValue::MakeNumber(RandomInteger(Args[0], Args[1]));
+		}
+		return true;
+	}
+
+	static const FName NameRound(TEXT("Round"));
+	if (Name == NameRound)
+	{
+		if (ArityMatches(Name, Args, 1))
+		{
+			OutResult = FTarinoiValue::MakeNumber(Round(Args[0]));
+		}
+		return true;
+	}
+
+	static const FName NameRoundToPlaces(TEXT("RoundToPlaces"));
+	if (Name == NameRoundToPlaces)
+	{
+		if (ArityMatches(Name, Args, 2))
+		{
+			OutResult = FTarinoiValue::MakeNumber(RoundToPlaces(Args[0], Args[1]));
+		}
+		return true;
+	}
+
 	static const FName NameSetCounter(TEXT("SetCounter"));
 	if (Name == NameSetCounter)
 	{
@@ -312,6 +570,16 @@ bool UTarinoiFixtureTarinoiFunctions::TryInvoke(FName Name, const TArray<FTarino
 		if (ArityMatches(Name, Args, 1))
 		{
 			SetFlag(Args[0]);
+		}
+		return true;
+	}
+
+	static const FName NameSetFlagTo(TEXT("SetFlagTo"));
+	if (Name == NameSetFlagTo)
+	{
+		if (ArityMatches(Name, Args, 2))
+		{
+			SetFlagTo(Args[0], Args[1]);
 		}
 		return true;
 	}
@@ -336,12 +604,32 @@ bool UTarinoiFixtureTarinoiFunctions::TryInvoke(FName Name, const TArray<FTarino
 		return true;
 	}
 
+	static const FName NameStringToNumber(TEXT("StringToNumber"));
+	if (Name == NameStringToNumber)
+	{
+		if (ArityMatches(Name, Args, 1))
+		{
+			OutResult = FTarinoiValue::MakeNumber(StringToNumber(Args[0]));
+		}
+		return true;
+	}
+
 	static const FName NameToggleFlag(TEXT("ToggleFlag"));
 	if (Name == NameToggleFlag)
 	{
 		if (ArityMatches(Name, Args, 1))
 		{
 			ToggleFlag(Args[0]);
+		}
+		return true;
+	}
+
+	static const FName NameTruncate(TEXT("Truncate"));
+	if (Name == NameTruncate)
+	{
+		if (ArityMatches(Name, Args, 1))
+		{
+			OutResult = FTarinoiValue::MakeNumber(Truncate(Args[0]));
 		}
 		return true;
 	}

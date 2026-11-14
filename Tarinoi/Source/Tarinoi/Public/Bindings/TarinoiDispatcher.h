@@ -14,15 +14,35 @@ class UTarinoiBindings;
 /** Authored option lists, keyed "collectionName/listIdentifier" as Ls.* expressions name them. */
 using FTarinoiLists = TTarinoiMap<TArray<TSharedPtr<FJsonObject>>>;
 
+/** An entity and its template, for Ent.* references. */
+struct FTarinoiEntityEntry
+{
+	/** The entity document: { "identifier", "payload" }. */
+	TSharedPtr<FJsonObject> Document;
+
+	/** The entity template's payload. */
+	TSharedPtr<FJsonObject> Template;
+};
+
+/** Entities keyed "template/group/identifier". */
+using FTarinoiEntities = TTarinoiMap<FTarinoiEntityEntry>;
+
 /**
- * Evaluates authored expressions against the game's bindings.
+ * Evaluates authored expressions against the game's bindings: conditions, output selectors,
+ * function-call fields, and the values in a line's {{ … }}.
  *
- * Nothing here fails hard. An unbound collection, a missing function or an unknown list key is
- * logged and degrades to false or None: authored content is data, and a mistake in it should show
- * up as a dialogue that behaves oddly, not as a crashed game.
+ * The evaluation rules are "Writing your own integration" §5.1 and §5.6:
+ * - Numbers are floating point; / and % by zero are errors; % takes the sign of the dividend.
+ *   + adds numbers or joins two strings. Nothing converts between types.
+ * - && and || short-circuit. a || b is a when it is truthy, else b; a ?? b is b only when a is
+ *   null. In a line both also fall back when a can't be resolved.
+ * - Nothing fails hard. An error is an authoring mistake: it is logged once per expression and
+ *   the dialogue carries on — a condition is false, a call is skipped, a line's value renders
+ *   empty.
  *
- * Parsed expressions are cached by their source text, failures included, so a malformed
- * expression is reported once rather than on every evaluation.
+ * Function arguments: a bare Var.* reference passes as a variable reference, so the function can
+ * write through it; Card.CurrentContextCard passes the card being evaluated (JSON);
+ * Card.<document id> passes the id; anything else passes as its value.
  */
 class TARINOI_API FTarinoiDispatcher
 {
@@ -32,36 +52,83 @@ public:
 	/** Replaces the list data behind Ls.*. Called after configuration and after every sync. */
 	void SetLists(const FTarinoiLists& InLists) { Lists = InLists; }
 
-	/** Sets the card Card.* resolves to. */
-	void SetContextCard(const TSharedPtr<FJsonObject>& Card) { ContextCard = Card.IsValid() ? Card : MakeShared<FJsonObject>(); }
+	/** Declared variable types, "collection.name" -> data type, so unset variables read "", 0 or false. */
+	void SetVariableTypes(const TTarinoiMap<FString>& InTypes) { VariableTypes = InTypes; }
+
+	/** Declared function effects, "collection.name" -> effect. A line calls only pure functions. */
+	void SetFunctionEffects(const TTarinoiMap<FString>& InEffects) { FunctionEffects = InEffects; }
+
+	/** Entities for Ent.*, keyed "template/group/identifier". */
+	void SetEntities(const FTarinoiEntities& InEntities) { Entities = InEntities; }
+
+	/** Sets the card being evaluated: what Card.CurrentContextCard names. */
+	void SetContextCard(const TSharedPtr<FJsonObject>& Card, const FString& CardId = FString())
+	{
+		ContextCard = Card.IsValid() ? Card : MakeShared<FJsonObject>();
+		ContextCardId = CardId;
+	}
+
+	/** The document id of the card being evaluated. */
+	const FString& GetContextCardId() const { return ContextCardId; }
 
 	/**
-	 * Evaluates a condition. An empty or unparseable expression passes: an author who wrote no
-	 * condition, or a broken one, should not silently lose content.
+	 * Evaluates a condition. Empty is true. A condition that fails to parse or to evaluate, or that
+	 * isn't true or false, is logged once and is false.
 	 */
 	bool EvalCondition(const FString& Expression);
 
-	/** Evaluates a function call. None when empty or unparseable. */
+	/** Evaluates a single function call. None when it can't be made (logged once). */
 	FTarinoiValue EvalCall(const FString& Expression);
 
-	/** Evaluates any expression and returns its raw value, without coercing to bool. */
+	/** Evaluates any expression and returns its value; None when it fails. */
 	FTarinoiValue EvalValue(const FString& Expression);
 
 	/** Whether a call names a function that is bound and exists, without calling it. */
 	bool HasCall(const FString& Expression);
 
-private:
-	FTarinoiExprPtr GetConditionAst(const FString& Expression);
-	FTarinoiExprPtr GetCallAst(const FString& Expression);
+	/**
+	 * Whether the whole string is one Fn.* call: what makes a card data value a side effect
+	 * (§5.4). Never logs; a line that merely mentions Fn. is text.
+	 */
+	bool IsCallExpression(const FString& Expression);
 
-	FTarinoiValue Eval(const FTarinoiExpr& Node);
-	FTarinoiValue DispatchCall(const FTarinoiExpr& Node);
-	FTarinoiValue ResolveRef(const FTarinoiExpr& Node);
-	FTarinoiValue ResolveListOption(const FTarinoiExpr& Node);
+	/**
+	 * Renders a line's {{ … }} values (§5.6). A value with a syntax error shows as written; one
+	 * that resolves to nothing renders empty. Each problem is logged once.
+	 */
+	FString RenderLine(const FString& Line);
+
+	/** How a value renders in a line: numbers in their shortest round-trip form, booleans as true/false. */
+	static FString ToText(const FTarinoiValue& Value);
+
+	/** The shortest decimal that reads back as the same number, "." for the point, no ".0". */
+	static FString FormatNumber(double Number);
+
+private:
+	const FTarinoiParseResult& Parsed(const FString& Expression);
+	FTarinoiExprPtr Ast(const FString& Expression);
+	void Report(const FString& Key, const FString& Message);
+
+	bool Eval(const FTarinoiExpr& Node, bool bLine, FTarinoiValue& Out, FString& Error);
+	bool Unary(const FTarinoiExpr& Node, bool bLine, FTarinoiValue& Out, FString& Error);
+	bool Binary(const FTarinoiExpr& Node, bool bLine, FTarinoiValue& Out, FString& Error);
+	bool ReadRef(const FTarinoiExpr& Node, bool bLine, FTarinoiValue& Out, FString& Error);
+	bool VariableRef(const FTarinoiExpr& Node, FTarinoiValue& Out, FString& Error);
+	bool CardValue(const FTarinoiExpr& Node, FTarinoiValue& Out, FString& Error);
+	bool Call(const FTarinoiExpr& Node, bool bLine, FTarinoiValue& Out, FString& Error);
+	bool ListOption(const FString& Collection, const FString& List, const FString& Key, FTarinoiValue& Out, FString& Error);
+	const FTarinoiEntityEntry* Entity(const FTarinoiExpr& Node, FString& Error) const;
+	bool EntityValue(const FTarinoiExpr& Node, FTarinoiValue& Out, FString& Error);
+	bool EntityField(const FTarinoiExpr& Node, FTarinoiValue& Out, FString& Error);
 
 	TWeakObjectPtr<UTarinoiBindings> Bindings;
-	TTarinoiMap<FTarinoiExprPtr> ConditionCache;
-	TTarinoiMap<FTarinoiExprPtr> CallCache;
+	TTarinoiMap<FTarinoiParseResult> Cache;
+	TTarinoiMap<TArray<FTarinoiLineSegment>> LineCache;
+	TSet<FString> Reported;
 	FTarinoiLists Lists;
+	TTarinoiMap<FString> VariableTypes;
+	TTarinoiMap<FString> FunctionEffects;
+	FTarinoiEntities Entities;
 	TSharedPtr<FJsonObject> ContextCard;
+	FString ContextCardId;
 };

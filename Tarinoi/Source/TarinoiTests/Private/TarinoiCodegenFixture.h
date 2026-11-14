@@ -38,7 +38,7 @@ namespace TarinoiCodegenFixture
 		return Decl;
 	}
 
-	/** The thirteen core declarations, shaped as CORE_DECLARATIONS in tarinoi-app. */
+	/** The thirty core declarations, shaped as CORE_DECLARATIONS in tarinoi-app. */
 	inline TArray<FTarinoiFunctionDecl> CoreDecls()
 	{
 		return {
@@ -55,6 +55,23 @@ namespace TarinoiCodegenFixture
 			Fn(TEXT("SetText"), {TEXT("textRef"), TEXT("value")}, TEXT("void"), TEXT("mutation")),
 			Fn(TEXT("StringEquals"), {TEXT("a"), TEXT("b")}, TEXT("boolean"), TEXT("pure")),
 			Fn(TEXT("ToggleFlag"), {TEXT("flagRef")}, TEXT("void"), TEXT("mutation")),
+			Fn(TEXT("Abs"), {TEXT("n")}, TEXT("number"), TEXT("pure")),
+			Fn(TEXT("CardVisitCount"), {TEXT("card")}, TEXT("number"), TEXT("pure")),
+			Fn(TEXT("CardVisited"), {TEXT("card")}, TEXT("boolean"), TEXT("pure")),
+			Fn(TEXT("Ceiling"), {TEXT("n")}, TEXT("number"), TEXT("pure")),
+			Fn(TEXT("Chance"), {TEXT("probability")}, TEXT("boolean"), TEXT("pure")),
+			Fn(TEXT("Clamp"), {TEXT("n"), TEXT("min"), TEXT("max")}, TEXT("number"), TEXT("pure")),
+			Fn(TEXT("Floor"), {TEXT("n")}, TEXT("number"), TEXT("pure")),
+			Fn(TEXT("Max"), {TEXT("a"), TEXT("b")}, TEXT("number"), TEXT("pure")),
+			Fn(TEXT("Min"), {TEXT("a"), TEXT("b")}, TEXT("number"), TEXT("pure")),
+			Fn(TEXT("NumberToString"), {TEXT("n")}, TEXT("string"), TEXT("pure")),
+			Fn(TEXT("Random"), {}, TEXT("number"), TEXT("pure")),
+			Fn(TEXT("RandomInteger"), {TEXT("min"), TEXT("max")}, TEXT("number"), TEXT("pure")),
+			Fn(TEXT("Round"), {TEXT("n")}, TEXT("number"), TEXT("pure")),
+			Fn(TEXT("RoundToPlaces"), {TEXT("n"), TEXT("places")}, TEXT("number"), TEXT("pure")),
+			Fn(TEXT("SetFlagTo"), {TEXT("flagRef"), TEXT("value")}, TEXT("void"), TEXT("mutation")),
+			Fn(TEXT("StringToNumber"), {TEXT("s")}, TEXT("number"), TEXT("pure")),
+			Fn(TEXT("Truncate"), {TEXT("n")}, TEXT("number"), TEXT("pure")),
 		};
 	}
 

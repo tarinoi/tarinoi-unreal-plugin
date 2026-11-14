@@ -1,5 +1,8 @@
 // Copyright (c) 2026 Tarinoi Works Oy. MIT licensed; see LICENSE.md.
 
+// The expression grammar ("Writing your own integration" §5.1) and the line segmentation of §5.6.
+// Trees are compared as text: ToString parenthesises every binary operator, so precedence shows.
+
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -8,10 +11,15 @@
 
 namespace TarinoiExpressionParserTests
 {
-	FString Parse(const TCHAR* Expr)
+	FString Tree(const TCHAR* Expr)
 	{
-		const FTarinoiExprPtr Node = TarinoiExpressionParser::ParseCondition(Expr);
-		return Node.IsValid() ? Node->ToString() : FString(TEXT("<null>"));
+		const FTarinoiParseResult Result = TarinoiExpressionParser::Parse(Expr);
+		return Result.IsOk() ? Result.Ast->ToString() : FString(TEXT("<error: ")) + Result.Error + TEXT(">");
+	}
+
+	FString ErrorOf(const TCHAR* Expr)
+	{
+		return TarinoiExpressionParser::Parse(Expr).Error;
 	}
 }
 
@@ -23,132 +31,100 @@ void FTarinoiExpressionParserSpec::Define()
 {
 	using namespace TarinoiExpressionParserTests;
 
-	It("parses empty conditions to nothing", [this]()
+	It("refuses an empty expression", [this]()
 	{
 		for (const TCHAR* Expr : {TEXT(""), TEXT("   "), TEXT("\t\n")})
 		{
-			TestFalse(Expr, TarinoiExpressionParser::ParseCondition(Expr).IsValid());
+			TestEqualSensitive(Expr, ErrorOf(Expr), FString(TEXT("empty expression")));
 		}
 	});
 
-	It("parses literals and boolean operators", [this]()
+	It("parses literals", [this]()
 	{
-		TestEqualSensitive("true", Parse(TEXT("true")), FString(TEXT("true")));
-		TestEqualSensitive("not", Parse(TEXT("!false")), FString(TEXT("!false")));
-		TestEqualSensitive("double not", Parse(TEXT("!!true")), FString(TEXT("!!true")));
-		TestEqualSensitive("and", Parse(TEXT("true && false")), FString(TEXT("(true && false)")));
-		TestEqualSensitive("or", Parse(TEXT("true || false")), FString(TEXT("(true || false)")));
+		TestEqualSensitive("true", Tree(TEXT("true")), FString(TEXT("true")));
+		TestEqualSensitive("null", Tree(TEXT("null")), FString(TEXT("null")));
+		TestEqualSensitive("number", Tree(TEXT("1.5")), FString(TEXT("1.5")));
+		TestEqualSensitive("negative number", Tree(TEXT("-1")), FString(TEXT("-1")));
+		TestEqualSensitive("negation", Tree(TEXT("- 1")), FString(TEXT("-1")));
+		const FTarinoiParseResult Spaced = TarinoiExpressionParser::Parse(TEXT("- 1"));
+		TestTrue("with a space it is a negation", Spaced.Ast->Kind == ETarinoiExprKind::Unary);
+		TestEqualSensitive("single quotes", TarinoiExpressionParser::Parse(TEXT("'it\\'s'")).Ast->Value.StringValue, FString(TEXT("it's")));
+		TestEqualSensitive("double quotes", TarinoiExpressionParser::Parse(TEXT("\"a || b, c\"")).Ast->Value.StringValue, FString(TEXT("a || b, c")));
+		TestEqualSensitive("unterminated", ErrorOf(TEXT("'abc")), FString(TEXT("unterminated string")));
 	});
 
-	It("binds && tighter than ||, and ! tighter than &&", [this]()
+	It("parses references of any length, and cards by document id", [this]()
 	{
-		TestEqualSensitive("and over or", Parse(TEXT("true || false && false")), FString(TEXT("(true || (false && false))")));
-		TestEqualSensitive("not over and", Parse(TEXT("!true && false")), FString(TEXT("(!true && false)")));
-		TestEqualSensitive("parentheses", Parse(TEXT("(true || false) && false")), FString(TEXT("((true || false) && false)")));
-		TestEqualSensitive("left associative", Parse(TEXT("true && false && true")), FString(TEXT("((true && false) && true)")));
+		const FTarinoiParseResult Field = TarinoiExpressionParser::Parse(TEXT("Ent.character.npcs.ferryman.payload.data.stats.strong.score"));
+		TestEqual("segments", Field.Ast->Segments.Num(), 9);
+		const FTarinoiParseResult Card = TarinoiExpressionParser::Parse(TEXT("Card.DwlD3-K_OeTgSg7UZ8X4I"));
+		TestEqualSensitive("card id keeps its dash", Card.Ast->Segments[1], FString(TEXT("DwlD3-K_OeTgSg7UZ8X4I")));
+		TestTrue("incomplete", ErrorOf(TEXT("Var.p.")).Contains(TEXT("incomplete reference")));
+		TestTrue("wildcard", ErrorOf(TEXT("Ent.boss.$name.x")).Contains(TEXT("incomplete reference")));
 	});
 
-	It("parses calls, with and without arguments", [this]()
+	It("parses calls whose arguments are expressions", [this]()
 	{
-		TestEqualSensitive("none", Parse(TEXT("Fn.global.Check()")), FString(TEXT("Fn.global.Check()")));
-		TestEqualSensitive("literals", Parse(TEXT("Fn.global.F(1, 2.5, \"text\", true)")), FString(TEXT("Fn.global.F(1, 2.5, \"text\", true)")));
-		TestEqualSensitive("nested", Parse(TEXT("Fn.a.Outer(Fn.b.Inner(1))")), FString(TEXT("Fn.a.Outer(Fn.b.Inner(1))")));
-		TestEqualSensitive("references as arguments", Parse(TEXT("Fn.a.F(Var.b.c, Ent.d.e, Ls.f.g.h, Card.line)")),
-			FString(TEXT("Fn.a.F(Var.b.c, Ent.d.e, Ls.f.g.h, Card.line)")));
-		TestEqualSensitive("with operators", Parse(TEXT("!Fn.a.F() || Fn.b.G()")), FString(TEXT("(!Fn.a.F() || Fn.b.G())")));
+		TestEqualSensitive("nested", Tree(TEXT("Fn.a.f(Var.c.d + 1, 'x', Fn.a.g(true))")),
+			FString(TEXT("Fn.a.f((Var.c.d + 1), \"x\", Fn.a.g(true))")));
+		TestTrue("only Fn calls", ErrorOf(TEXT("Var.a.b()")).Contains(TEXT("not a function")));
+		TestTrue("unclosed", ErrorOf(TEXT("Fn.a.f(1")).Contains(TEXT("unclosed call")));
+		TestTrue("missing comma", ErrorOf(TEXT("Fn.a.f(1 2)")).Contains(TEXT("unexpected")));
+		TestTrue("is a call", TarinoiExpressionParser::IsCall(TarinoiExpressionParser::Parse(TEXT("Fn.a.f(1)")).Ast));
+		TestFalse("not a single call", TarinoiExpressionParser::IsCall(TarinoiExpressionParser::Parse(TEXT("Fn.a.f(1) && true")).Ast));
 	});
 
-	It("parses each kind of reference", [this]()
+	It("binds operators by precedence, left to right", [this]()
 	{
-		const FTarinoiExprPtr Var = TarinoiExpressionParser::ParseCondition(TEXT("Var.ferry.met_ferryman"));
-		TestTrue("variable", Var->Kind == ETarinoiExprKind::Ref && Var->RefKind == ETarinoiRefKind::Variable);
-		TestEqualSensitive("collection", Var->Collection, FString(TEXT("ferry")));
-		TestEqualSensitive("name", Var->Name, FString(TEXT("met_ferryman")));
-
-		const FTarinoiExprPtr Ent = TarinoiExpressionParser::ParseCondition(TEXT("Ent.cast.hero"));
-		TestTrue("entity", Ent->RefKind == ETarinoiRefKind::Entity);
-
-		const FTarinoiExprPtr List = TarinoiExpressionParser::ParseCondition(TEXT("Ls.global.moods.happy"));
-		TestTrue("list", List->RefKind == ETarinoiRefKind::List);
-		TestEqualSensitive("key", List->Key, FString(TEXT("happy")));
-
-		const FTarinoiExprPtr Card = TarinoiExpressionParser::ParseCondition(TEXT("Card.line"));
-		TestTrue("card", Card->Kind == ETarinoiExprKind::CardRef);
-		TestEqualSensitive("member", Card->Text, FString(TEXT("line")));
+		TestEqualSensitive("* over +", Tree(TEXT("1 + 2 * 3")), FString(TEXT("(1 + (2 * 3))")));
+		TestEqualSensitive("left-assoc", Tree(TEXT("1 - 2 - 3")), FString(TEXT("((1 - 2) - 3)")));
+		TestEqualSensitive("?? with ||", Tree(TEXT("a.b ?? c.d || e.f")), FString(TEXT("((a.b ?? c.d) || e.f)")));
+		TestEqualSensitive("&& over ||", Tree(TEXT("true || false && true")), FString(TEXT("(true || (false && true))")));
+		TestEqualSensitive("ladder", Tree(TEXT("Var.g.t + 2 >= 4 == true && x.y")),
+			FString(TEXT("((((Var.g.t + 2) >= 4) == true) && x.y)")));
+		TestEqualSensitive("two-char ops", Tree(TEXT("1 <= 2 != 3 >= 4")), FString(TEXT("((1 <= 2) != (3 >= 4))")));
+		TestEqualSensitive("unary tightest", Tree(TEXT("!a.b && c.d")), FString(TEXT("(!a.b && c.d)")));
+		TestEqualSensitive("minus minus", Tree(TEXT("-Var.g.t - -1")), FString(TEXT("(-Var.g.t - -1)")));
+		TestEqualSensitive("groups", Tree(TEXT("a.b && !(c.d || e.f)")), FString(TEXT("(a.b && !(c.d || e.f))")));
+		TestEqualSensitive("spacing", Tree(TEXT(" Fn.a.f( 1 , 2 )  &&  ! x.y ")), Tree(TEXT("Fn.a.f(1,2)&&!x.y")));
 	});
 
-	It("accepts a numeric list key", [this]()
+	It("reports syntax errors", [this]()
 	{
-		// The '.' before a digit is member access here, not a decimal point.
-		const FTarinoiExprPtr List = TarinoiExpressionParser::ParseCondition(TEXT("Ls.global.thresholds.2"));
-		if (TestTrue("parsed", List.IsValid()))
-		{
-			TestEqualSensitive("key", List->Key, FString(TEXT("2")));
-		}
+		TestTrue("trailing", ErrorOf(TEXT("true true")).Contains(TEXT("unexpected")));
+		TestTrue("unclosed group", ErrorOf(TEXT("(true")).Contains(TEXT("unclosed '('")));
+		TestTrue("missing operand", ErrorOf(TEXT("1 +")).Contains(TEXT("expected a value")));
+		TestTrue("stray character", ErrorOf(TEXT("a.b # c")).Contains(TEXT("unexpected character")));
 	});
 
-	It("tells floats from member access", [this]()
+	It("splits a line into text and values", [this]()
 	{
-		TestTrue("float", TarinoiExpressionParser::ParseCondition(TEXT("Fn.g.F(1.5)"))->Children[0]->Kind == ETarinoiExprKind::Float);
-		TestTrue("int", TarinoiExpressionParser::ParseCondition(TEXT("Fn.g.F(1)"))->Children[0]->Kind == ETarinoiExprKind::Int);
+		const TArray<FTarinoiLineSegment> Plain = TarinoiExpressionParser::ParseLine(TEXT("Hello."));
+		TestEqual("one text segment", Plain.Num(), 1);
+		TestFalse("no values", TarinoiExpressionParser::HasInterpolation(TEXT("Hello.")));
+
+		const TArray<FTarinoiLineSegment> Segs = TarinoiExpressionParser::ParseLine(TEXT("Hi {{ Var.p.name }}!"));
+		TestEqual("three segments", Segs.Num(), 3);
+		TestEqualSensitive("text", Segs[0].Text, FString(TEXT("Hi ")));
+		TestEqualSensitive("source", Segs[1].Text, FString(TEXT("{{ Var.p.name }}")));
+		TestEqualSensitive("value", Segs[1].Expression->ToString(), FString(TEXT("Var.p.name")));
+		TestEqualSensitive("tail", Segs[2].Text, FString(TEXT("!")));
 	});
 
-	It("parses a bare literal as a whole expression", [this]()
+	It("treats \\{{ as text, closes at the first }}, and reports an unclosed {{", [this]()
 	{
-		// A threshold authored as a plain number is a top-level expression. Parsing it to
-		// nothing made every skill check pass against 0 in an earlier port.
-		const FTarinoiExprPtr Int = TarinoiExpressionParser::ParseCondition(TEXT("10"));
-		TestTrue("int", Int.IsValid() && Int->Kind == ETarinoiExprKind::Int && Int->IntValue == 10);
-		const FTarinoiExprPtr Float = TarinoiExpressionParser::ParseCondition(TEXT("3.5"));
-		TestTrue("float", Float.IsValid() && Float->Kind == ETarinoiExprKind::Float && Float->FloatValue == 3.5);
-		const FTarinoiExprPtr String = TarinoiExpressionParser::ParseCondition(TEXT("\"hi\""));
-		TestTrue("string", String.IsValid() && String->Kind == ETarinoiExprKind::String && String->Text == TEXT("hi"));
-	});
+		const TArray<FTarinoiLineSegment> Escaped = TarinoiExpressionParser::ParseLine(TEXT("\\{{ not a value }}"));
+		TestEqual("one segment", Escaped.Num(), 1);
+		TestEqualSensitive("escaped", Escaped[0].Text, FString(TEXT("{{ not a value }}")));
 
-	It("ignores whitespace and allows underscores and digits in identifiers", [this]()
-	{
-		TestEqualSensitive("spaced", Parse(TEXT("  Fn . a_1 . F_2 ( 1 ,2 )  ")), FString(TEXT("Fn.a_1.F_2(1, 2)")));
-	});
+		const TArray<FTarinoiLineSegment> InString = TarinoiExpressionParser::ParseLine(TEXT("{{ 'a}}b' }}"));
+		TestEqualSensitive("closes early", InString[0].Text, FString(TEXT("{{ 'a}}")));
+		TestEqualSensitive("so the string is unterminated", InString[0].Error, FString(TEXT("unterminated string")));
 
-	It("logs a malformed expression once and returns nothing", [this]()
-	{
-		struct FCase { const TCHAR* Expr; const TCHAR* Why; };
-		const FCase Cases[] = {
-			{TEXT("Fn.global.Check("), TEXT("unclosed argument list")},
-			{TEXT("true &&"), TEXT("dangling operator")},
-			{TEXT("Bogus.thing.here"), TEXT("unknown prefix")},
-			{TEXT("Fn.global.Check() extra"), TEXT("trailing tokens")},
-			{TEXT("@invalid"), TEXT("illegal character")},
-			{TEXT("\"unterminated"), TEXT("unterminated string")},
-			{TEXT("()"), TEXT("empty parentheses")},
-			{TEXT("Fn.a.B(,,,"), TEXT("only the first error is reported")},
-		};
-
-		AddExpectedError(TEXT("Expression:"), EAutomationExpectedErrorFlags::Contains, UE_ARRAY_COUNT(Cases));
-		for (const FCase& Case : Cases)
-		{
-			TestFalse(Case.Why, TarinoiExpressionParser::ParseCondition(Case.Expr).IsValid());
-		}
-	});
-
-	Describe("ParseCall", [this]()
-	{
-		It("accepts a call", [this]()
-		{
-			const FTarinoiExprPtr Call = TarinoiExpressionParser::ParseCall(TEXT("Fn.global.Pick(1)"));
-			TestTrue("call", Call.IsValid() && Call->Kind == ETarinoiExprKind::Call && Call->Name == TEXT("Pick"));
-		});
-
-		It("returns nothing for empty input", [this]()
-		{
-			TestFalse("empty", TarinoiExpressionParser::ParseCall(TEXT("   ")).IsValid());
-		});
-
-		It("rejects something that is not a call", [this]()
-		{
-			AddExpectedError(TEXT("expected a single function call"));
-			TestFalse("variable", TarinoiExpressionParser::ParseCall(TEXT("Var.a.b")).IsValid());
-		});
+		const TArray<FTarinoiLineSegment> Unclosed = TarinoiExpressionParser::ParseLine(TEXT("a {{ Var.p.x and {{ Var.p.y }}"));
+		TestEqualSensitive("unclosed source", Unclosed[1].Text, FString(TEXT("{{ Var.p.x and ")));
+		TestEqualSensitive("unclosed error", Unclosed[1].Error, FString(TEXT("unclosed {{")));
+		TestEqualSensitive("the later one parses", Unclosed[2].Expression->ToString(), FString(TEXT("Var.p.y")));
 	});
 }
 

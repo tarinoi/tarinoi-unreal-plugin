@@ -203,6 +203,27 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Tarinoi|Dialogue")
 	void PostSystemLine(const FString& Text) { PendingSystemLines.Add(Text); }
 
+	/**
+	 * How many times the flow has left each card, by document id, for the core functions
+	 * CardVisited and CardVisitCount. A visit counts when the flow leaves a card, after its
+	 * function calls have run, and is added at the end of the step (once the flow reaches its next
+	 * stop), as in-app playback counts it. Kept for the whole playthrough, across dialogues: save it
+	 * with the game and restore it on load.
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Tarinoi|Dialogue")
+	TMap<FString, int32> VisitCounts;
+
+	/** How many times the flow has left the card. See VisitCounts. */
+	UFUNCTION(BlueprintPure, Category = "Tarinoi|Dialogue")
+	int32 GetVisitCount(const FString& CardId) const { return VisitCounts.FindRef(CardId); }
+
+	/** The document id of the card whose condition, call or line is being evaluated: Card.CurrentContextCard. */
+	UFUNCTION(BlueprintPure, Category = "Tarinoi|Dialogue")
+	FString GetContextCardId() const;
+
+	/** The expression evaluator, for tests and tools. Null until configured. */
+	FTarinoiDispatcher* GetDispatcher() const { return Dispatcher.Get(); }
+
 	// ITarinoiEntityCache
 	virtual TSharedPtr<FJsonObject> GetEntityPayload(const FString& Identifier) const override;
 
@@ -224,20 +245,26 @@ private:
 
 	// Card functions and conditions
 	void EvalCardFunctions(const TSharedPtr<FJsonObject>& Card, const FString& CardId);
-	bool EvalGuarded(const FString& Condition, const FString& Where);
+	bool EvalGuarded(const FString& Condition, const TSharedPtr<FJsonObject>& Card, const FString& CardId);
+	bool IsSideEffect(const FString& Value);
+	FString RenderLine(const TSharedPtr<FJsonObject>& Card, const FString& CardId) const;
+	void RecordVisit(const FString& CardId);
+	void FlushVisits();
 
 	// Caches
 	void LoadGlobalCache();
 	void LoadCollections();
 	void LoadEntities();
 	void LoadLists();
+	void LoadExpressionContext();
 	FString CollectionLabel(const FString& CollectionId) const;
 
 	// Helpers
 	bool IsPcCard(const TSharedPtr<FJsonObject>& Card) const;
 	bool IsSpentShownOnce(const TSharedPtr<FJsonObject>& Card, const FString& CardId) const;
 	FTarinoiDialogueChoice MakeChoice(const TSharedPtr<FJsonObject>& Card, const FString& CardId, const FString& CollectionId, int32 Index) const;
-	FTarinoiDialogueLine MakeLine(const TSharedPtr<FJsonObject>& Card, const FString& CardId, const FString& CollectionId) const;
+	FTarinoiDialogueLine MakeLine(const TSharedPtr<FJsonObject>& Card, const FString& CardId, const FString& CollectionId,
+		const FString* RenderedLine = nullptr) const;
 	bool EnsureConfigured() const;
 	UTarinoiDocumentStore* CreateConfiguredStore(const UTarinoiSettings& Settings);
 
@@ -279,6 +306,9 @@ private:
 
 	TArray<FString> PendingSystemLines;
 	FString PendingNavTarget;
+
+	/** Cards left during the current step; counted into VisitCounts when it reaches a stop. */
+	TArray<FString> PendingVisits;
 
 	// Layer-merged caches of everything that is not a card, rebuilt after each sync.
 	TTarinoiMap<TSharedPtr<FJsonObject>> Collections;

@@ -83,11 +83,12 @@ void FTarinoiDispatcherSpec::Define()
 			TarinoiTest::Strings(*this, TEXT("calls"), Functions->Calls, {TEXT("ReturnFalse"), TEXT("ReturnTrue")});
 		});
 
-		It("passes an unparseable condition, reporting it once", [this]()
+		It("fails an unparseable condition closed, reporting it once", [this]()
 		{
-			AddExpectedError(TEXT("Expression:"), EAutomationExpectedErrorFlags::Contains, 1);
-			TestTrue("first", Dispatcher->EvalCondition(TEXT("Fn.global.(")));
-			TestTrue("again", Dispatcher->EvalCondition(TEXT("Fn.global.(")));
+			// 0.2.0 passed it, which showed gated content to everyone.
+			AddExpectedError(TEXT("can't parse"), EAutomationExpectedErrorFlags::Contains, 1);
+			TestFalse("first", Dispatcher->EvalCondition(TEXT("Fn.global.(")));
+			TestFalse("again", Dispatcher->EvalCondition(TEXT("Fn.global.(")));
 		});
 
 		It("reads a bare variable used as a condition", [this]()
@@ -131,16 +132,17 @@ void FTarinoiDispatcherSpec::Define()
 			Dispatcher->EvalCondition(TEXT("Fn.global.RecordArgs(Var.state.Met, 0)"));
 			TestTrue("reference", Functions->LastArgs[0].IsVariable());
 
-			Dispatcher->EvalCondition(TEXT("Fn.global.SetTrue(Var.state.Met)"));
+			Dispatcher->EvalCall(TEXT("Fn.global.SetTrue(Var.state.Met)"));
 			TestTrue("written", Variables->Met);
 			TestTrue("read through", Dispatcher->EvalCondition(TEXT("Fn.global.Read(Var.state.Met)")));
 		});
 
 		It("resolves an entity through its binding", [this]()
 		{
-			const FTarinoiValue Hero = Dispatcher->EvalValue(TEXT("Ent.cast.hero"));
+			// Ent.template.group.entity: the game's binding is found by the group.
+			const FTarinoiValue Hero = Dispatcher->EvalValue(TEXT("Ent.character.cast.hero"));
 			TestTrue("object", Hero.Type == ETarinoiValueType::Object && Hero.ObjectValue != nullptr);
-			TestTrue("unknown entity", Dispatcher->EvalValue(TEXT("Ent.cast.nobody")).IsNone());
+			TestTrue("unknown entity", Dispatcher->EvalValue(TEXT("Ent.character.cast.nobody")).IsNone());
 		});
 	});
 
@@ -166,8 +168,8 @@ void FTarinoiDispatcherSpec::Define()
 
 		It("warns and resolves to nothing for an unknown list or key", [this]()
 		{
-			AddExpectedMessage(TEXT("no list 'global.missing'"), ELogVerbosity::Warning);
-			AddExpectedMessage(TEXT("has no option 'medium'"), ELogVerbosity::Warning);
+			AddExpectedError(TEXT("no list 'Ls.global.missing'"));
+			AddExpectedError(TEXT("has no option 'medium'"));
 			TestTrue("list", Dispatcher->EvalValue(TEXT("Ls.global.missing.x")).IsNone());
 			TestTrue("key", Dispatcher->EvalValue(TEXT("Ls.global.thresholds.medium")).IsNone());
 		});
@@ -177,11 +179,13 @@ void FTarinoiDispatcherSpec::Define()
 	{
 		It("resolves to the context card, or an empty object", [this]()
 		{
-			TestTrue("empty by default", Dispatcher->EvalValue(TEXT("Card.data")).Type == ETarinoiValueType::Json);
+			TestTrue("empty by default", Dispatcher->EvalValue(TEXT("Card.CurrentContextCard")).Type == ETarinoiValueType::Json);
 			TSharedPtr<FJsonObject> Card = MakeShared<FJsonObject>();
 			Card->SetStringField(TEXT("id"), TEXT("c1"));
-			Dispatcher->SetContextCard(Card);
-			TestTrue("context", Dispatcher->EvalValue(TEXT("Card.data")).JsonValue == Card);
+			Dispatcher->SetContextCard(Card, TEXT("c1"));
+			TestTrue("context", Dispatcher->EvalValue(TEXT("Card.CurrentContextCard")).JsonValue == Card);
+			TestEqualSensitive("context id", Dispatcher->GetContextCardId(), FString(TEXT("c1")));
+			TestEqualSensitive("another card by id", Dispatcher->EvalValue(TEXT("Card.DwlD3-K_Oe")).StringValue, FString(TEXT("DwlD3-K_Oe")));
 		});
 	});
 
@@ -195,22 +199,22 @@ void FTarinoiDispatcherSpec::Define()
 
 		It("logs a missing function and evaluates false", [this]()
 		{
-			AddExpectedError(TEXT("'global.Nope' is not implemented"));
+			AddExpectedError(TEXT("'Fn.global.Nope' is not implemented"));
 			TestFalse("false", Dispatcher->EvalCondition(TEXT("Fn.global.Nope()")));
 		});
 
 		It("logs unbound variable and entity collections", [this]()
 		{
 			AddExpectedError(TEXT("variable collection 'other'"));
-			AddExpectedError(TEXT("entity collection 'other'"));
+			AddExpectedError(TEXT("no entity Ent.character.other.x"));
 			TestTrue("variable", Dispatcher->EvalValue(TEXT("Var.other.x")).IsNone());
-			TestTrue("entity", Dispatcher->EvalValue(TEXT("Ent.other.x")).IsNone());
+			TestTrue("entity", Dispatcher->EvalValue(TEXT("Ent.character.other.x")).IsNone());
 		});
 
 		It("reports a wrong argument count actionably", [this]()
 		{
 			AddExpectedError(TEXT("takes 2 argument"));
-			Dispatcher->EvalCondition(TEXT("Fn.global.RecordArgs(1)"));
+			Dispatcher->EvalCall(TEXT("Fn.global.RecordArgs(1)"));
 		});
 	});
 
@@ -219,6 +223,7 @@ void FTarinoiDispatcherSpec::Define()
 		It("returns a call's result", [this]()
 		{
 			TestEqualSensitive("result", Dispatcher->EvalCall(TEXT("Fn.global.ReturnString()")).ToString(), FString(TEXT("pin_a")));
+			AddExpectedError(TEXT("empty expression"));
 			TestTrue("empty", Dispatcher->EvalCall(FString()).IsNone());
 		});
 
@@ -237,8 +242,7 @@ void FTarinoiDispatcherSpec::Define()
 
 		It("says a malformed call is not callable", [this]()
 		{
-			AddExpectedError(TEXT("Expression:"));
-			TestFalse("malformed", Dispatcher->HasCall(TEXT("Fn.global.(")));
+			TestFalse("malformed, and quietly: it is a question", Dispatcher->HasCall(TEXT("Fn.global.(")));
 		});
 
 		It("evaluates the same expression the same way repeatedly", [this]()

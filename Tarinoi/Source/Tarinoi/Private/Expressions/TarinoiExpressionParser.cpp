@@ -2,424 +2,448 @@
 
 #include "Expressions/TarinoiExpression.h"
 
-#include "Tarinoi.h"
+#include "Dom/JsonValue.h"
 
 namespace
 {
 	enum class ETokenKind : uint8
 	{
-		Identifier,
-		Int,
-		Float,
+		Path,
+		Number,
 		String,
 		Operator,
+		Not,
+		LParen,
+		RParen,
+		Comma,
 	};
 
 	struct FToken
 	{
 		ETokenKind Kind = ETokenKind::Operator;
 		FString Text;
-		int64 IntValue = 0;
-		double FloatValue = 0.0;
-
-		bool IsOperator(const TCHAR* Op) const { return Kind == ETokenKind::Operator && Text == Op; }
+		double Number = 0.0;
+		FString StringValue;
+		int32 From = 0;
+		int32 To = 0;
 	};
 
-	bool IsIdentifierStart(TCHAR C)
+	/** Operator tokens, longest first so <= is never read as < then =. */
+	const TCHAR* const Operators[] = {
+		TEXT("??"), TEXT("||"), TEXT("&&"), TEXT("=="), TEXT("!="), TEXT("<="), TEXT(">="),
+		TEXT("<"), TEXT(">"), TEXT("+"), TEXT("-"), TEXT("*"), TEXT("/"), TEXT("%"),
+	};
+
+	int32 Precedence(const FString& Op)
 	{
-		return C == TEXT('_') || (C >= TEXT('a') && C <= TEXT('z')) || (C >= TEXT('A') && C <= TEXT('Z'));
+		if (Op == TEXT("??") || Op == TEXT("||")) return 1;
+		if (Op == TEXT("&&")) return 2;
+		if (Op == TEXT("==") || Op == TEXT("!=")) return 3;
+		if (Op == TEXT("<") || Op == TEXT("<=") || Op == TEXT(">") || Op == TEXT(">=")) return 4;
+		if (Op == TEXT("+") || Op == TEXT("-")) return 5;
+		return 6;
 	}
 
-	bool IsDigit(TCHAR C)
+	bool IsDigit(TCHAR C) { return C >= TEXT('0') && C <= TEXT('9'); }
+
+	bool IsWordStart(TCHAR C)
 	{
-		return C >= TEXT('0') && C <= TEXT('9');
+		return C == TEXT('_') || C == TEXT('$') || (C >= TEXT('a') && C <= TEXT('z')) || (C >= TEXT('A') && C <= TEXT('Z'));
 	}
 
-	bool Tokenize(const FString& Expr, TArray<FToken>& OutTokens)
+	bool IsWord(TCHAR C) { return IsWordStart(C) || IsDigit(C); }
+
+	bool At(const FString& Text, int32 I, const TCHAR* What)
+	{
+		const int32 Len = FCString::Strlen(What);
+		return I + Len <= Text.Len() && FCString::Strncmp(*Text + I, What, Len) == 0;
+	}
+
+	/** Tokenizes an expression; returns the first error, or empty. */
+	FString Tokenize(const FString& Expr, TArray<FToken>& Out)
 	{
 		int32 I = 0;
-		const int32 Len = Expr.Len();
-
-		while (I < Len)
+		while (I < Expr.Len())
 		{
 			const TCHAR C = Expr[I];
-
-			if (C == TEXT(' ') || C == TEXT('\t') || C == TEXT('\n') || C == TEXT('\r'))
+			if (FChar::IsWhitespace(C))
 			{
 				++I;
 				continue;
 			}
 
-			if (I + 1 < Len && ((C == TEXT('&') && Expr[I + 1] == TEXT('&')) || (C == TEXT('|') && Expr[I + 1] == TEXT('|'))))
+			if (C == TEXT('(') || C == TEXT(')') || C == TEXT(','))
 			{
-				OutTokens.Add({ETokenKind::Operator, Expr.Mid(I, 2)});
-				I += 2;
-				continue;
-			}
-
-			if (C == TEXT('!') || C == TEXT('(') || C == TEXT(')') || C == TEXT(',') || C == TEXT('.'))
-			{
-				OutTokens.Add({ETokenKind::Operator, FString(1, &C)});
+				FToken T;
+				T.Kind = C == TEXT('(') ? ETokenKind::LParen : C == TEXT(')') ? ETokenKind::RParen : ETokenKind::Comma;
+				T.Text = FString(1, &C);
+				T.From = I;
+				T.To = I + 1;
+				Out.Add(T);
 				++I;
 				continue;
 			}
 
-			if (C == TEXT('"'))
+			const TCHAR* Op = nullptr;
+			for (const TCHAR* Candidate : Operators)
 			{
-				// No escapes: authored strings are plain text, as the Tarinoi editor writes them.
-				int32 End = I + 1;
-				while (End < Len && Expr[End] != TEXT('"'))
+				if (At(Expr, I, Candidate))
 				{
-					++End;
+					Op = Candidate;
+					break;
 				}
+			}
+			if (Op)
+			{
+				FToken T;
+				T.Kind = ETokenKind::Operator;
+				T.Text = Op;
+				T.From = I;
+				T.To = I + T.Text.Len();
+				Out.Add(T);
+				I = T.To;
+				continue;
+			}
 
-				if (End >= Len)
+			if (C == TEXT('!'))
+			{
+				FToken T;
+				T.Kind = ETokenKind::Not;
+				T.Text = TEXT("!");
+				T.From = I;
+				T.To = I + 1;
+				Out.Add(T);
+				++I;
+				continue;
+			}
+
+			if (C == TEXT('"') || C == TEXT('\''))
+			{
+				FString Value;
+				int32 J = I + 1;
+				bool bTerminated = false;
+				while (J < Expr.Len())
 				{
-					UE_LOG(LogTarinoi, Error, TEXT("Expression: unterminated string in: %s"), *Expr);
-					return false;
+					const TCHAR D = Expr[J];
+					if (D == C)
+					{
+						bTerminated = true;
+						break;
+					}
+					if (D == TEXT('\\') && J + 1 < Expr.Len())
+					{
+						const TCHAR Next = Expr[J + 1];
+						Value.AppendChar(Next == TEXT('n') ? TEXT('\n') : Next == TEXT('t') ? TEXT('\t') : Next);
+						J += 2;
+						continue;
+					}
+					Value.AppendChar(D);
+					++J;
 				}
-
-				OutTokens.Add({ETokenKind::String, Expr.Mid(I + 1, End - I - 1)});
-				I = End + 1;
+				if (!bTerminated)
+				{
+					return TEXT("unterminated string");
+				}
+				FToken T;
+				T.Kind = ETokenKind::String;
+				T.Text = Expr.Mid(I, J + 1 - I);
+				T.StringValue = Value;
+				T.From = I;
+				T.To = J + 1;
+				Out.Add(T);
+				I = J + 1;
 				continue;
 			}
 
 			if (IsDigit(C))
 			{
-				int32 End = I;
-				while (End < Len && IsDigit(Expr[End]))
+				int32 J = I;
+				while (J < Expr.Len() && IsDigit(Expr[J]))
 				{
-					++End;
+					++J;
 				}
-
-				// A '.' starts a fraction only when a digit follows it; otherwise it is member
-				// access, as in "Ls.col.list.2".
-				if (End + 1 < Len && Expr[End] == TEXT('.') && IsDigit(Expr[End + 1]))
+				if (J + 1 < Expr.Len() && Expr[J] == TEXT('.') && IsDigit(Expr[J + 1]))
 				{
-					++End;
-					while (End < Len && IsDigit(Expr[End]))
+					++J;
+					while (J < Expr.Len() && IsDigit(Expr[J]))
 					{
-						++End;
+						++J;
 					}
-
-					FToken Token{ETokenKind::Float, Expr.Mid(I, End - I)};
-					Token.FloatValue = FCString::Atod(*Token.Text);
-					OutTokens.Add(Token);
 				}
-				else
-				{
-					FToken Token{ETokenKind::Int, Expr.Mid(I, End - I)};
-					Token.IntValue = FCString::Atoi64(*Token.Text);
-					OutTokens.Add(Token);
-				}
-
-				I = End;
+				FToken T;
+				T.Kind = ETokenKind::Number;
+				T.Text = Expr.Mid(I, J - I);
+				T.Number = FCString::Atod(*T.Text);
+				T.From = I;
+				T.To = J;
+				Out.Add(T);
+				I = J;
 				continue;
 			}
 
-			if (IsIdentifierStart(C))
+			if (At(Expr, I, TEXT("Card.")))
 			{
-				int32 End = I;
-				while (End < Len && (IsIdentifierStart(Expr[End]) || IsDigit(Expr[End])))
+				// A card is named by its document id, which may contain "-".
+				int32 J = I + 5;
+				while (J < Expr.Len() && (IsWord(Expr[J]) || Expr[J] == TEXT('-')))
 				{
-					++End;
+					++J;
 				}
-
-				OutTokens.Add({ETokenKind::Identifier, Expr.Mid(I, End - I)});
-				I = End;
+				FToken T;
+				T.Kind = ETokenKind::Path;
+				T.Text = Expr.Mid(I, J - I);
+				T.From = I;
+				T.To = J;
+				Out.Add(T);
+				I = J;
 				continue;
 			}
 
-			UE_LOG(LogTarinoi, Error, TEXT("Expression: unexpected character '%c' at position %d in: %s"), C, I, *Expr);
-			return false;
+			if (IsWordStart(C))
+			{
+				int32 J = I;
+				while (J < Expr.Len() && (IsWord(Expr[J]) || Expr[J] == TEXT('.')))
+				{
+					++J;
+				}
+				FToken T;
+				T.Kind = ETokenKind::Path;
+				T.Text = Expr.Mid(I, J - I);
+				T.From = I;
+				T.To = J;
+				Out.Add(T);
+				I = J;
+				continue;
+			}
+
+			return FString::Printf(TEXT("unexpected character '%c'"), C);
 		}
-
-		return true;
+		return FString();
 	}
 
-	TSharedRef<FTarinoiExpr> MakeNode(ETarinoiExprKind Kind)
-	{
-		TSharedRef<FTarinoiExpr> Node = MakeShared<FTarinoiExpr>();
-		Node->Kind = Kind;
-		return Node;
-	}
-
-	TSharedRef<FTarinoiExpr> MakeBool(bool bValue)
-	{
-		TSharedRef<FTarinoiExpr> Node = MakeNode(ETarinoiExprKind::Bool);
-		Node->BoolValue = bValue;
-		return Node;
-	}
-
-	/** Recursive-descent parser over a token list. One instance per parse. */
+	/** Recursive descent over the tokens, by precedence climbing. Keeps the first error only. */
 	class FParser
 	{
 	public:
 		explicit FParser(const TArray<FToken>& InTokens) : Tokens(InTokens) {}
 
-		bool HasError() const { return bError; }
+		FString Error;
+
 		bool AtEnd() const { return Pos >= Tokens.Num(); }
 
-		TSharedRef<FTarinoiExpr> ParseCondition() { return ParseOr(); }
-
-		TSharedRef<FTarinoiExpr> ParseRefOrCall()
-		{
-			if (AtEnd() || Peek().Kind != ETokenKind::Identifier)
-			{
-				Fail(FString::Printf(TEXT("expected Fn/Var/Ent/Ls/Card, got '%s'"), *Describe()));
-				return MakeBool(false);
-			}
-
-			const FString Prefix = Consume().Text;
-			if (Prefix != TEXT("Fn") && Prefix != TEXT("Var") && Prefix != TEXT("Ent") && Prefix != TEXT("Ls") && Prefix != TEXT("Card"))
-			{
-				Fail(FString::Printf(TEXT("expected Fn/Var/Ent/Ls/Card, got '%s'"), *Prefix));
-				return MakeBool(false);
-			}
-
-			Expect(TEXT("."));
-
-			if (Prefix == TEXT("Card"))
-			{
-				TSharedRef<FTarinoiExpr> Node = MakeNode(ETarinoiExprKind::CardRef);
-				Node->Text = ReadName();
-				return Node;
-			}
-
-			const FString Collection = ReadName();
-			Expect(TEXT("."));
-			const FString Name = ReadName();
-
-			if (Prefix == TEXT("Fn"))
-			{
-				TSharedRef<FTarinoiExpr> Node = MakeNode(ETarinoiExprKind::Call);
-				Node->Collection = Collection;
-				Node->Name = Name;
-				Expect(TEXT("("));
-				ParseArgs(Node->Children);
-				Expect(TEXT(")"));
-				return Node;
-			}
-
-			TSharedRef<FTarinoiExpr> Node = MakeNode(ETarinoiExprKind::Ref);
-			Node->Collection = Collection;
-			Node->Name = Name;
-
-			if (Prefix == TEXT("Ls"))
-			{
-				Node->RefKind = ETarinoiRefKind::List;
-				Expect(TEXT("."));
-				Node->Key = ReadName();
-			}
-			else
-			{
-				Node->RefKind = Prefix == TEXT("Var") ? ETarinoiRefKind::Variable : ETarinoiRefKind::Entity;
-			}
-
-			return Node;
-		}
-
-	private:
-		const FToken& Peek() const { return Tokens[Pos]; }
-		const FToken& Consume() { return Tokens[Pos++]; }
-
-		FString Describe() const
-		{
-			return AtEnd() ? FString(TEXT("end of expression")) : Peek().Text;
-		}
+		FString PeekText() const { return AtEnd() ? FString(TEXT("end of expression")) : Tokens[Pos].Text; }
 
 		void Fail(const FString& Message)
 		{
-			if (!bError)
+			if (Error.IsEmpty())
 			{
-				UE_LOG(LogTarinoi, Error, TEXT("Expression: %s"), *Message);
+				Error = Message;
 			}
-			bError = true;
 		}
 
-		bool Expect(const TCHAR* Op)
+		TSharedRef<FTarinoiExpr> Expression(int32 MinPrecedence)
 		{
-			if (!AtEnd() && Peek().IsOperator(Op))
+			TSharedRef<FTarinoiExpr> Left = Unary();
+			while (Error.IsEmpty() && Is(ETokenKind::Operator))
 			{
-				++Pos;
-				return true;
-			}
-
-			Fail(FString::Printf(TEXT("expected '%s', got '%s'"), Op, *Describe()));
-			return false;
-		}
-
-		/**
-		 * A name segment. Deliberately lenient: a missing name reads as empty and fails later as
-		 * an unbound lookup naming the collection, which is more useful than a bare syntax error.
-		 * A numeric segment (a list key like "2") is accepted as a name.
-		 */
-		FString ReadName()
-		{
-			if (!AtEnd() && (Peek().Kind == ETokenKind::Identifier || Peek().Kind == ETokenKind::Int))
-			{
-				return Consume().Text;
-			}
-			return FString();
-		}
-
-		TSharedRef<FTarinoiExpr> ParseOr()
-		{
-			TSharedRef<FTarinoiExpr> Left = ParseAnd();
-			while (!bError && !AtEnd() && Peek().IsOperator(TEXT("||")))
-			{
-				++Pos;
-				TSharedRef<FTarinoiExpr> Node = MakeNode(ETarinoiExprKind::Or);
-				Node->Children = {Left, ParseAnd()};
-				Left = Node;
-			}
-			return Left;
-		}
-
-		TSharedRef<FTarinoiExpr> ParseAnd()
-		{
-			TSharedRef<FTarinoiExpr> Left = ParseNot();
-			while (!bError && !AtEnd() && Peek().IsOperator(TEXT("&&")))
-			{
-				++Pos;
-				TSharedRef<FTarinoiExpr> Node = MakeNode(ETarinoiExprKind::And);
-				Node->Children = {Left, ParseNot()};
-				Left = Node;
-			}
-			return Left;
-		}
-
-		TSharedRef<FTarinoiExpr> ParseNot()
-		{
-			if (!AtEnd() && Peek().IsOperator(TEXT("!")))
-			{
-				++Pos;
-				TSharedRef<FTarinoiExpr> Node = MakeNode(ETarinoiExprKind::Not);
-				Node->Children = {ParseNot()};
-				return Node;
-			}
-			return ParseAtom();
-		}
-
-		/** A literal, if the next token is one. */
-		TSharedPtr<FTarinoiExpr> TryLiteral()
-		{
-			if (AtEnd())
-			{
-				return nullptr;
-			}
-
-			const FToken& Token = Peek();
-			switch (Token.Kind)
-			{
-			case ETokenKind::Identifier:
-				if (Token.Text == TEXT("true") || Token.Text == TEXT("false"))
+				const FString Op = Tokens[Pos].Text;
+				const int32 P = Precedence(Op);
+				if (P < MinPrecedence)
 				{
-					return MakeBool(Consume().Text == TEXT("true"));
+					break;
 				}
-				return nullptr;
-			case ETokenKind::Int:
-			{
-				TSharedRef<FTarinoiExpr> Node = MakeNode(ETarinoiExprKind::Int);
-				Node->IntValue = Consume().IntValue;
-				return Node;
-			}
-			case ETokenKind::Float:
-			{
-				TSharedRef<FTarinoiExpr> Node = MakeNode(ETarinoiExprKind::Float);
-				Node->FloatValue = Consume().FloatValue;
-				return Node;
-			}
-			case ETokenKind::String:
-			{
-				TSharedRef<FTarinoiExpr> Node = MakeNode(ETarinoiExprKind::String);
-				Node->Text = Consume().Text;
-				return Node;
-			}
-			default:
-				return nullptr;
-			}
-		}
-
-		TSharedRef<FTarinoiExpr> ParseAtom()
-		{
-			if (const TSharedPtr<FTarinoiExpr> Literal = TryLiteral())
-			{
-				return Literal.ToSharedRef();
-			}
-
-			if (!AtEnd() && Peek().IsOperator(TEXT("(")))
-			{
 				++Pos;
-				TSharedRef<FTarinoiExpr> Inner = ParseCondition();
-				Expect(TEXT(")"));
-				return Inner;
+				TSharedRef<FTarinoiExpr> Right = Expression(P + 1);
+				TSharedRef<FTarinoiExpr> Node = MakeShared<FTarinoiExpr>();
+				Node->Kind = ETarinoiExprKind::Binary;
+				Node->Op = Op;
+				Node->Children = {Left, Right};
+				Left = Node;
 			}
-
-			return ParseRefOrCall();
+			return Left;
 		}
 
-		void ParseArgs(TArray<TSharedRef<const FTarinoiExpr>>& OutArgs)
-		{
-			if (AtEnd() || Peek().IsOperator(TEXT(")")))
-			{
-				return;
-			}
-
-			OutArgs.Add(ParseArg());
-			while (!bError && !AtEnd() && Peek().IsOperator(TEXT(",")))
-			{
-				++Pos;
-				OutArgs.Add(ParseArg());
-			}
-		}
-
-		TSharedRef<FTarinoiExpr> ParseArg()
-		{
-			if (AtEnd())
-			{
-				Fail(TEXT("unexpected end of expression in argument list"));
-				return MakeBool(false);
-			}
-
-			if (const TSharedPtr<FTarinoiExpr> Literal = TryLiteral())
-			{
-				return Literal.ToSharedRef();
-			}
-
-			if (Peek().Kind == ETokenKind::Identifier)
-			{
-				return ParseRefOrCall();
-			}
-
-			Fail(FString::Printf(TEXT("unexpected token in argument: '%s'"), *Peek().Text));
-			return MakeBool(false);
-		}
-
+	private:
 		const TArray<FToken>& Tokens;
 		int32 Pos = 0;
-		bool bError = false;
+
+		bool Is(ETokenKind Kind) const { return !AtEnd() && Tokens[Pos].Kind == Kind; }
+
+		static TSharedRef<FTarinoiExpr> Literal(const FTarinoiValue& Value)
+		{
+			TSharedRef<FTarinoiExpr> Node = MakeShared<FTarinoiExpr>();
+			Node->Kind = ETarinoiExprKind::Literal;
+			Node->Value = Value;
+			return Node;
+		}
+
+		TSharedRef<FTarinoiExpr> Unary()
+		{
+			const bool bNot = Is(ETokenKind::Not);
+			const bool bMinus = Is(ETokenKind::Operator) && Tokens[Pos].Text == TEXT("-");
+			if (bNot || bMinus)
+			{
+				const FToken& Token = Tokens[Pos++];
+				if (bMinus && Is(ETokenKind::Number) && Tokens[Pos].From == Token.To)
+				{
+					// -1 is a number, not the negation of one.
+					return Literal(FTarinoiValue::MakeNumber(-Tokens[Pos++].Number));
+				}
+				TSharedRef<FTarinoiExpr> Node = MakeShared<FTarinoiExpr>();
+				Node->Kind = ETarinoiExprKind::Unary;
+				Node->Op = bNot ? TEXT("!") : TEXT("-");
+				Node->Children = {Unary()};
+				return Node;
+			}
+			return Primary();
+		}
+
+		TSharedRef<FTarinoiExpr> Primary()
+		{
+			if (AtEnd())
+			{
+				Fail(TEXT("expected a value, got end of expression"));
+				return Literal(FTarinoiValue::None());
+			}
+
+			const FToken& Token = Tokens[Pos];
+			switch (Token.Kind)
+			{
+			case ETokenKind::LParen:
+			{
+				++Pos;
+				TSharedRef<FTarinoiExpr> Inner = Expression(1);
+				if (Is(ETokenKind::RParen))
+				{
+					++Pos;
+				}
+				else
+				{
+					Fail(TEXT("unclosed '('"));
+				}
+				return Inner;
+			}
+			case ETokenKind::String:
+				++Pos;
+				return Literal(FTarinoiValue::MakeString(Token.StringValue));
+			case ETokenKind::Number:
+				++Pos;
+				return Literal(FTarinoiValue::MakeNumber(Token.Number));
+			case ETokenKind::Path:
+				++Pos;
+				return Path(Token);
+			default:
+				Fail(FString::Printf(TEXT("expected a value, got '%s'"), *Token.Text));
+				return Literal(FTarinoiValue::None());
+			}
+		}
+
+		TSharedRef<FTarinoiExpr> Path(const FToken& Token)
+		{
+			const FString& Raw = Token.Text;
+			TArray<FString> Segments;
+			if (Raw.StartsWith(TEXT("Card."), ESearchCase::CaseSensitive))
+			{
+				Segments = {TEXT("Card"), Raw.Mid(5)};
+			}
+			else
+			{
+				Raw.ParseIntoArray(Segments, TEXT("."), false);
+			}
+
+			if (Segments.Num() == 1)
+			{
+				if (Raw == TEXT("true")) return Literal(FTarinoiValue::MakeBool(true));
+				if (Raw == TEXT("false")) return Literal(FTarinoiValue::MakeBool(false));
+				if (Raw == TEXT("null")) return Literal(FTarinoiValue::None());
+			}
+
+			for (const FString& Segment : Segments)
+			{
+				if (Segment.IsEmpty() || Segment[0] == TEXT('$'))
+				{
+					Fail(FString::Printf(TEXT("incomplete reference '%s'"), *Raw));
+					return Literal(FTarinoiValue::None());
+				}
+			}
+
+			if (!Is(ETokenKind::LParen))
+			{
+				TSharedRef<FTarinoiExpr> Node = MakeShared<FTarinoiExpr>();
+				Node->Kind = ETarinoiExprKind::Ref;
+				Node->Path = Raw;
+				Node->Segments = Segments;
+				return Node;
+			}
+
+			++Pos; // (
+			TArray<TSharedRef<const FTarinoiExpr>> Args;
+			if (Is(ETokenKind::RParen))
+			{
+				++Pos;
+			}
+			else
+			{
+				while (Error.IsEmpty())
+				{
+					Args.Add(Expression(1));
+					if (Is(ETokenKind::Comma))
+					{
+						++Pos;
+						continue;
+					}
+					if (Is(ETokenKind::RParen))
+					{
+						++Pos;
+						break;
+					}
+					Fail(AtEnd()
+						? FString::Printf(TEXT("unclosed call to %s"), *Raw)
+						: FString::Printf(TEXT("unexpected '%s' in call to %s"), *PeekText(), *Raw));
+				}
+			}
+
+			if (Segments.Num() != 3 || Segments[0] != TEXT("Fn"))
+			{
+				Fail(FString::Printf(TEXT("%s is not a function"), *Raw));
+				return Literal(FTarinoiValue::None());
+			}
+
+			TSharedRef<FTarinoiExpr> Node = MakeShared<FTarinoiExpr>();
+			Node->Kind = ETarinoiExprKind::Call;
+			Node->Path = Raw;
+			Node->Collection = Segments[1];
+			Node->Name = Segments[2];
+			Node->Children = MoveTemp(Args);
+			return Node;
+		}
 	};
+
+	int32 NextOpening(const FString& Text, int32 From)
+	{
+		int32 At = Text.Find(TEXT("{{"), ESearchCase::CaseSensitive, ESearchDir::FromStart, From);
+		while (At > 0 && Text[At - 1] == TEXT('\\'))
+		{
+			At = Text.Find(TEXT("{{"), ESearchCase::CaseSensitive, ESearchDir::FromStart, At + 1);
+		}
+		return At;
+	}
 }
 
 FString FTarinoiExpr::ToString() const
 {
 	switch (Kind)
 	{
-	case ETarinoiExprKind::Bool:
-		return BoolValue ? TEXT("true") : TEXT("false");
-	case ETarinoiExprKind::Int:
-		return FString::Printf(TEXT("%lld"), IntValue);
-	case ETarinoiExprKind::Float:
-		return FString::SanitizeFloat(FloatValue);
-	case ETarinoiExprKind::String:
-		return FString::Printf(TEXT("\"%s\""), *Text);
-	case ETarinoiExprKind::Not:
-		return TEXT("!") + Children[0]->ToString();
-	case ETarinoiExprKind::And:
-		return FString::Printf(TEXT("(%s && %s)"), *Children[0]->ToString(), *Children[1]->ToString());
-	case ETarinoiExprKind::Or:
-		return FString::Printf(TEXT("(%s || %s)"), *Children[0]->ToString(), *Children[1]->ToString());
+	case ETarinoiExprKind::Literal:
+		switch (Value.Type)
+		{
+		case ETarinoiValueType::Bool: return Value.BoolValue ? TEXT("true") : TEXT("false");
+		case ETarinoiValueType::Number: return FString::SanitizeFloat(Value.NumberValue, 0);
+		case ETarinoiValueType::String: return FString::Printf(TEXT("\"%s\""), *Value.StringValue);
+		default: return TEXT("null");
+		}
+	case ETarinoiExprKind::Ref:
+		return Path;
 	case ETarinoiExprKind::Call:
 	{
 		TArray<FString> Args;
@@ -427,80 +451,277 @@ FString FTarinoiExpr::ToString() const
 		{
 			Args.Add(Arg->ToString());
 		}
-		return FString::Printf(TEXT("Fn.%s.%s(%s)"), *Collection, *Name, *FString::Join(Args, TEXT(", ")));
+		return FString::Printf(TEXT("%s(%s)"), *Path, *FString::Join(Args, TEXT(", ")));
 	}
-	case ETarinoiExprKind::Ref:
-		switch (RefKind)
-		{
-		case ETarinoiRefKind::Variable: return FString::Printf(TEXT("Var.%s.%s"), *Collection, *Name);
-		case ETarinoiRefKind::Entity: return FString::Printf(TEXT("Ent.%s.%s"), *Collection, *Name);
-		default: return FString::Printf(TEXT("Ls.%s.%s.%s"), *Collection, *Name, *Key);
-		}
-	case ETarinoiExprKind::CardRef:
-		return TEXT("Card.") + Text;
+	case ETarinoiExprKind::Unary:
+		return Op + Children[0]->ToString();
+	case ETarinoiExprKind::Binary:
+		return FString::Printf(TEXT("(%s %s %s)"), *Children[0]->ToString(), *Op, *Children[1]->ToString());
 	}
 	return FString();
 }
 
 namespace TarinoiExpressionParser
 {
-	FTarinoiExprPtr ParseCondition(const FString& Expression)
+	FTarinoiParseResult Parse(const FString& Expression)
 	{
-		const FString Text = Expression.TrimStartAndEnd();
-		if (Text.IsEmpty())
-		{
-			return nullptr;
-		}
-
+		FTarinoiParseResult Result;
 		TArray<FToken> Tokens;
-		if (!Tokenize(Text, Tokens))
+		Result.Error = Tokenize(Expression, Tokens);
+		if (!Result.Error.IsEmpty())
 		{
-			return nullptr;
+			return Result;
+		}
+		if (Tokens.Num() == 0)
+		{
+			Result.Error = TEXT("empty expression");
+			return Result;
 		}
 
 		FParser Parser(Tokens);
-		TSharedRef<FTarinoiExpr> Node = Parser.ParseCondition();
-		if (Parser.HasError())
+		TSharedRef<FTarinoiExpr> Ast = Parser.Expression(1);
+		if (Parser.Error.IsEmpty() && !Parser.AtEnd())
 		{
-			return nullptr;
+			Parser.Fail(FString::Printf(TEXT("unexpected '%s'"), *Parser.PeekText()));
 		}
-
-		if (!Parser.AtEnd())
+		Result.Error = Parser.Error;
+		if (Result.Error.IsEmpty())
 		{
-			UE_LOG(LogTarinoi, Error, TEXT("Expression: unexpected tokens after the end of: %s"), *Text);
-			return nullptr;
+			Result.Ast = Ast;
 		}
-
-		return Node;
+		return Result;
 	}
 
-	FTarinoiExprPtr ParseCall(const FString& Expression)
+	bool IsCall(const FTarinoiExprPtr& Node)
 	{
-		const FString Text = Expression.TrimStartAndEnd();
-		if (Text.IsEmpty())
+		return Node.IsValid() && Node->Kind == ETarinoiExprKind::Call;
+	}
+
+	TArray<FTarinoiLineSegment> ParseLine(const FString& Text)
+	{
+		TArray<FTarinoiLineSegment> Segments;
+		FString Buffer;
+		int32 I = 0;
+		while (I < Text.Len())
 		{
+			if (At(Text, I, TEXT("\\{{")))
+			{
+				Buffer += TEXT("{{");
+				I += 3;
+				continue;
+			}
+			if (!At(Text, I, TEXT("{{")))
+			{
+				Buffer.AppendChar(Text[I]);
+				++I;
+				continue;
+			}
+
+			if (!Buffer.IsEmpty())
+			{
+				FTarinoiLineSegment Literal;
+				Literal.Text = MoveTemp(Buffer);
+				Segments.Add(MoveTemp(Literal));
+				Buffer.Reset();
+			}
+
+			const int32 InnerFrom = I + 2;
+			const int32 Close = Text.Find(TEXT("}}"), ESearchCase::CaseSensitive, ESearchDir::FromStart, InnerFrom);
+			const int32 Reopen = NextOpening(Text, InnerFrom);
+			const bool bClosed = Close != INDEX_NONE && (Reopen == INDEX_NONE || Close < Reopen);
+			const int32 InnerTo = bClosed ? Close : Reopen == INDEX_NONE ? Text.Len() : Reopen;
+			const int32 To = bClosed ? Close + 2 : InnerTo;
+
+			FTarinoiLineSegment Value;
+			Value.bIsValue = true;
+			Value.Text = Text.Mid(I, To - I);
+			if (!bClosed)
+			{
+				Value.Error = TEXT("unclosed {{");
+			}
+			else
+			{
+				FTarinoiParseResult Parsed = Parse(Text.Mid(InnerFrom, InnerTo - InnerFrom));
+				Value.Expression = Parsed.Ast;
+				Value.Error = Parsed.Error;
+			}
+			Segments.Add(MoveTemp(Value));
+			I = To;
+		}
+
+		if (!Buffer.IsEmpty())
+		{
+			FTarinoiLineSegment Literal;
+			Literal.Text = MoveTemp(Buffer);
+			Segments.Add(MoveTemp(Literal));
+		}
+		return Segments;
+	}
+
+	bool HasInterpolation(const FString& Line)
+	{
+		if (!Line.Contains(TEXT("{{"), ESearchCase::CaseSensitive))
+		{
+			return false;
+		}
+		for (const FTarinoiLineSegment& Segment : ParseLine(Line))
+		{
+			if (Segment.bIsValue)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
+
+namespace TarinoiEntityFields
+{
+	namespace
+	{
+		FFieldType Issue(const TCHAR* What)
+		{
+			FFieldType T;
+			T.Issue = What;
+			return T;
+		}
+
+		FString Str(const TSharedPtr<FJsonObject>& Object, const TCHAR* Field)
+		{
+			FString Out;
+			return Object.IsValid() && Object->TryGetStringField(Field, Out) ? Out : FString();
+		}
+
+		TSharedPtr<FJsonObject> FindProp(const TArray<TSharedPtr<FJsonValue>>* Props, const FString& Name)
+		{
+			if (Props)
+			{
+				for (const TSharedPtr<FJsonValue>& Prop : *Props)
+				{
+					const TSharedPtr<FJsonObject>* Object = nullptr;
+					if (Prop.IsValid() && Prop->TryGetObject(Object) && Str(*Object, TEXT("name")) == Name)
+					{
+						return *Object;
+					}
+				}
+			}
 			return nullptr;
 		}
 
-		TArray<FToken> Tokens;
-		if (!Tokenize(Text, Tokens))
+		bool IsScalar(const FString& Type)
 		{
-			return nullptr;
+			return Type == TEXT("string") || Type == TEXT("number") || Type == TEXT("boolean");
+		}
+	}
+
+	FFieldType Type(const TSharedPtr<FJsonObject>& Template, const TArray<FString>& Field)
+	{
+		const FString Joined = FString::Join(Field, TEXT("."));
+		if (Joined == TEXT("identifier") || Joined == TEXT("payload.label") || Joined == TEXT("payload.description"))
+		{
+			return FFieldType{TEXT("string"), false, FString()};
+		}
+		if (Joined == TEXT("payload.is_player_character"))
+		{
+			return FFieldType{TEXT("boolean"), false, FString()};
+		}
+		if (Field.Num() <= 2 || Field[0] != TEXT("payload") || Field[1] != TEXT("data"))
+		{
+			return Issue(TEXT("unknown field"));
 		}
 
-		FParser Parser(Tokens);
-		TSharedRef<FTarinoiExpr> Node = Parser.ParseRefOrCall();
-		if (Parser.HasError())
+		const TArray<TSharedPtr<FJsonValue>>* Props = nullptr;
+		if (Template.IsValid())
 		{
-			return nullptr;
+			Template->TryGetArrayField(TEXT("props"), Props);
 		}
 
-		if (Node->Kind != ETarinoiExprKind::Call || !Parser.AtEnd())
+		for (int32 I = 2; I < Field.Num(); ++I)
 		{
-			UE_LOG(LogTarinoi, Error, TEXT("Expression: expected a single function call, got: %s"), *Text);
-			return nullptr;
-		}
+			const TSharedPtr<FJsonObject> Prop = FindProp(Props, Field[I]);
+			if (!Prop.IsValid())
+			{
+				return Issue(TEXT("unknown field"));
+			}
 
-		return Node;
+			const FString DataType = Str(Prop, TEXT("data_type"));
+			if (DataType == TEXT("dictionary"))
+			{
+				// The next segment names an entry by its key, the one after it a property of the entry.
+				if (I + 2 >= Field.Num())
+				{
+					return Issue(TEXT("unsupported field"));
+				}
+				Props = nullptr;
+				Prop->TryGetArrayField(TEXT("props"), Props);
+				++I;
+				continue;
+			}
+
+			if (I != Field.Num() - 1)
+			{
+				return Issue(IsScalar(DataType) ? TEXT("unknown field") : TEXT("unsupported field"));
+			}
+
+			const FString SubType = Str(Prop, TEXT("sub_type"));
+			const FString RefType = Str(Prop, TEXT("ref_data_type"));
+			if (SubType == TEXT("list-reference") && !RefType.IsEmpty())
+			{
+				return FFieldType{RefType, true, FString()};
+			}
+			if (SubType.IsEmpty() && IsScalar(DataType))
+			{
+				return FFieldType{DataType, false, FString()};
+			}
+			return Issue(TEXT("unsupported field"));
+		}
+		return Issue(TEXT("unsupported field"));
+	}
+
+	bool Read(const TSharedPtr<FJsonObject>& Entity, const TArray<FString>& Field,
+		TSharedPtr<FJsonValue>& OutValue, FString& OutError)
+	{
+		TSharedPtr<FJsonValue> Current = MakeShared<FJsonValueObject>(Entity);
+		for (int32 I = 0; I < Field.Num(); ++I)
+		{
+			const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
+			if (Current.IsValid() && Current->TryGetArray(Entries))
+			{
+				// A dictionary: name the entry by its key.
+				TSharedPtr<FJsonValue> Found;
+				for (const TSharedPtr<FJsonValue>& Entry : *Entries)
+				{
+					const TSharedPtr<FJsonObject>* Object = nullptr;
+					if (Entry.IsValid() && Entry->TryGetObject(Object) && Str(*Object, TEXT("key")) == Field[I])
+					{
+						Found = (*Object)->TryGetField(TEXT("value"));
+						break;
+					}
+				}
+				if (!Found.IsValid())
+				{
+					OutError = FString::Printf(TEXT("no entry %s"), *Field[I]);
+					return false;
+				}
+				Current = Found;
+				continue;
+			}
+
+			const TSharedPtr<FJsonObject>* Object = nullptr;
+			TSharedPtr<FJsonValue> Next;
+			if (Current.IsValid() && Current->TryGetObject(Object) && (*Object).IsValid())
+			{
+				Next = (*Object)->TryGetField(Field[I]);
+			}
+			if (!Next.IsValid())
+			{
+				TArray<FString> Prefix(Field.GetData(), I + 1);
+				OutError = TEXT("no field ") + FString::Join(Prefix, TEXT("."));
+				return false;
+			}
+			Current = Next;
+		}
+		OutValue = Current;
+		return true;
 	}
 }

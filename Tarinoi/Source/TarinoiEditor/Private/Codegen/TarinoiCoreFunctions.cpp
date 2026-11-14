@@ -12,7 +12,7 @@ namespace
 	struct FBody
 	{
 		TArray<FString> Args;
-		FString Returns; // "void" or "bool"
+		FString Returns; // "void", "bool", "double" or "FString"
 		FString Doc;
 		FString Expression;
 	};
@@ -52,6 +52,23 @@ namespace
 			{TEXT("StringEquals"), {{TEXT("a"), TEXT("b")}, TEXT("bool"),
 				TEXT("Returns true if a and b equal each other. Both must be strings. An unset text variable is treated as empty. Use the NOT operator in conditions to negate."),
 				TEXT("Text(A).Equals(Text(B), ESearchCase::CaseSensitive)")}},
+			{TEXT("SetFlagTo"), {{TEXT("flagRef"), TEXT("value")}, TEXT("void"), TEXT("Set a flag to a value, which must be true or false."), TEXT("Write(FlagRef, FTarinoiValue::MakeBool(Flag(Value)))")}},
+			{TEXT("Min"), {{TEXT("a"), TEXT("b")}, TEXT("double"), TEXT("Returns the smaller of a and b."), TEXT("FMath::Min(Number(A), Number(B))")}},
+			{TEXT("Max"), {{TEXT("a"), TEXT("b")}, TEXT("double"), TEXT("Returns the larger of a and b."), TEXT("FMath::Max(Number(A), Number(B))")}},
+			{TEXT("Clamp"), {{TEXT("n"), TEXT("low"), TEXT("high")}, TEXT("double"), TEXT("Returns n, raised to min if it is below it and lowered to max if it is above it."), TEXT("FMath::Min(FMath::Max(Number(N), Number(Low)), Number(High))")}},
+			{TEXT("Abs"), {{TEXT("n")}, TEXT("double"), TEXT("Returns n without its sign: 3 for both 3 and -3."), TEXT("FMath::Abs(Number(N))")}},
+			{TEXT("Round"), {{TEXT("n")}, TEXT("double"), TEXT("Returns n rounded to the nearest whole number. Halves round away from zero: 2.5 becomes 3, -2.5 becomes -3."), TEXT("RoundHalfAwayFromZero(Number(N), 0)")}},
+			{TEXT("RoundToPlaces"), {{TEXT("n"), TEXT("places")}, TEXT("double"), TEXT("Returns n rounded to the given number of decimal places, halves away from zero: RoundToPlaces(2.345, 2) is 2.35."), TEXT("RoundTo(Number(N), Places)")}},
+			{TEXT("Floor"), {{TEXT("n")}, TEXT("double"), TEXT("Returns n rounded down: 2.7 becomes 2, -2.3 becomes -3."), TEXT("FMath::FloorToDouble(Number(N))")}},
+			{TEXT("Ceiling"), {{TEXT("n")}, TEXT("double"), TEXT("Returns n rounded up: 2.3 becomes 3, -2.7 becomes -2."), TEXT("NoNegativeZero(FMath::CeilToDouble(Number(N)))")}},
+			{TEXT("Truncate"), {{TEXT("n")}, TEXT("double"), TEXT("Returns the whole-number part of n, dropping the fraction: 2.7 becomes 2, -2.7 becomes -2."), TEXT("NoNegativeZero(FMath::TruncToDouble(Number(N)))")}},
+			{TEXT("Random"), {{}, TEXT("double"), TEXT("Returns a random number from 0 up to, but not including, 1."), TEXT("Rng().FRand()")}},
+			{TEXT("RandomInteger"), {{TEXT("low"), TEXT("high")}, TEXT("double"), TEXT("Returns a random whole number from min to max, both included: RandomInteger(1, 6) rolls a die."), TEXT("RollInteger(Number(Low), Number(High))")}},
+			{TEXT("Chance"), {{TEXT("probability")}, TEXT("bool"), TEXT("Returns true with the given probability, from 0 (never) to 1 (always): Chance(0.3) is true 30% of the time."), TEXT("Rng().FRand() < Number(Probability)")}},
+			{TEXT("NumberToString"), {{TEXT("n")}, TEXT("FString"), TEXT("Returns n as text, written the same way in every language: 4.5, never 4,5. Whole numbers have no decimals."), TEXT("FTarinoiDispatcher::FormatNumber(Number(N))")}},
+			{TEXT("StringToNumber"), {{TEXT("s")}, TEXT("double"), TEXT("Returns the number written in s, with a point for decimals: \"4.5\" gives 4.5. Text that is not a number is an error."), TEXT("ParseNumber(Text(S))")}},
+			{TEXT("CardVisited"), {{TEXT("card")}, TEXT("bool"), TEXT("Returns true if the flow has passed through the card before, in this playthrough. The current visit counts only once the flow leaves the card."), TEXT("VisitCount(Card) > 0")}},
+			{TEXT("CardVisitCount"), {{TEXT("card")}, TEXT("double"), TEXT("Returns how many times the flow has passed through the card, in this playthrough. The current visit counts only once the flow leaves the card."), TEXT("VisitCount(Card)")}},
 		};
 		return Map;
 	}
@@ -94,7 +111,7 @@ namespace
 
 namespace TarinoiCoreFunctions
 {
-	const TCHAR* Version = TEXT("0.0.1");
+	const TCHAR* Version = TEXT("0.2.0");
 	const TCHAR* Collection = TEXT("tarinoi");
 	FString ClassName(const FString& Prefix)
 	{
@@ -105,9 +122,12 @@ namespace TarinoiCoreFunctions
 	const TArray<FString>& Order()
 	{
 		static const TArray<FString> Names = {
-			TEXT("SetFlag"), TEXT("ClearFlag"), TEXT("ToggleFlag"), TEXT("SetCounter"), TEXT("IncrementCounter"), TEXT("SetText"),
-			TEXT("FlagIsSet"), TEXT("NumberEquals"), TEXT("NumberAtLeast"), TEXT("NumberGreaterThan"), TEXT("NumberAtMost"),
-			TEXT("NumberLessThan"), TEXT("StringEquals"),
+			TEXT("SetFlag"), TEXT("ClearFlag"), TEXT("ToggleFlag"), TEXT("SetFlagTo"), TEXT("SetCounter"), TEXT("IncrementCounter"),
+			TEXT("SetText"), TEXT("FlagIsSet"), TEXT("NumberEquals"), TEXT("NumberAtLeast"), TEXT("NumberGreaterThan"),
+			TEXT("NumberAtMost"), TEXT("NumberLessThan"), TEXT("StringEquals"),
+			TEXT("Min"), TEXT("Max"), TEXT("Clamp"), TEXT("Abs"), TEXT("Round"), TEXT("RoundToPlaces"), TEXT("Floor"),
+			TEXT("Ceiling"), TEXT("Truncate"), TEXT("Random"), TEXT("RandomInteger"), TEXT("Chance"), TEXT("NumberToString"),
+			TEXT("StringToNumber"), TEXT("CardVisited"), TEXT("CardVisitCount"),
 		};
 		return Names;
 	}
@@ -148,6 +168,8 @@ namespace TarinoiCoreFunctions
 			W.Line();
 			W.Line(FString::Printf(TEXT("#include \"%s.generated.h\""), *Stem));
 			W.Line();
+			W.Line(TEXT("class UTarinoiRuntime;"));
+			W.Line();
 			W.Doc({FString::Printf(TEXT("Tarinoi's core functions, callable as Fn.%s.*"), Collection), FString(),
 				FString::Printf(TEXT("Bind an instance under \"%s\". The quickstart binds this class on its own."), Collection)});
 			W.Line(FString::Printf(TEXT("UCLASS(Blueprintable, meta = (%s = \"%s\"))"), VersionMetadata, Version));
@@ -173,6 +195,10 @@ namespace TarinoiCoreFunctions
 				W.Line();
 			}
 
+			W.Doc({TEXT("Where CardVisited and CardVisitCount read visit counts: the runtime this collection is bound in when null.")});
+			W.Line(TEXT("UPROPERTY(BlueprintReadWrite, Category = \"Tarinoi\")"));
+			W.Line(TEXT("TObjectPtr<UTarinoiRuntime> Visits;"));
+			W.Line();
 			W.Outdent();
 			W.Line(TEXT("protected:"));
 			W.Indent();
@@ -192,6 +218,26 @@ namespace TarinoiCoreFunctions
 			W.Line();
 			W.Doc({TEXT("Reads a string: a text variable, a list item, or a literal.")});
 			W.Line(TEXT("static FString Text(const FTarinoiValue& Value);"));
+			W.Line();
+			W.Doc({TEXT("Rounds half away from zero to Places decimals, after cutting the scaled value to 15 significant digits.")});
+			W.Line(TEXT("static double RoundHalfAwayFromZero(double N, int32 Places);"));
+			W.Line();
+			W.Doc({TEXT("RoundToPlaces: Places must be a whole number, 0 or more.")});
+			W.Line(TEXT("static double RoundTo(double N, const FTarinoiValue& Places);"));
+			W.Line();
+			W.Line(TEXT("static double NoNegativeZero(double X) { return X == 0.0 ? 0.0 : X; }"));
+			W.Line();
+			W.Doc({TEXT("The random numbers behind Random, RandomInteger and Chance. Reseed it to repeat the rolls.")});
+			W.Line(TEXT("static FRandomStream& Rng();"));
+			W.Line();
+			W.Doc({TEXT("A whole number from Low to High, both included, whichever order they come in.")});
+			W.Line(TEXT("static double RollInteger(double Low, double High);"));
+			W.Line();
+			W.Doc({TEXT("StringToNumber: an optional sign, digits with a point for decimals, an optional exponent.")});
+			W.Line(TEXT("static double ParseNumber(const FString& Text);"));
+			W.Line();
+			W.Doc({TEXT("The visit count of a card argument: Card.<document id> arrives as the id, Card.CurrentContextCard as the card.")});
+			W.Line(TEXT("int32 VisitCount(const FTarinoiValue& Card) const;"));
 			W.Close(TEXT(";"));
 			OutHeader = W.ToString();
 		}
@@ -202,7 +248,13 @@ namespace TarinoiCoreFunctions
 			Preamble(W);
 			W.Line(FString::Printf(TEXT("#include \"%s.h\""), *Stem));
 			W.Line();
+			W.Line(TEXT("#include \"Bindings/TarinoiDispatcher.h\""));
+			W.Line(TEXT("#include \"Internationalization/Regex.h\""));
+			W.Line(TEXT("#include \"Math/RandomStream.h\""));
 			W.Line(TEXT("#include \"Tarinoi.h\""));
+			W.Line(TEXT("#include \"TarinoiRuntime.h\""));
+			W.Line();
+			W.Line(TEXT("#include <cstdio>"));
 
 			for (const FTarinoiFunctionDecl& Fn : Functions)
 			{
@@ -278,6 +330,81 @@ namespace TarinoiCoreFunctions
 			W.Close();
 			W.Line(TEXT("UE_LOG(LogTarinoi, Error, TEXT(\"Core functions: expected a string, got %s.\"), *Value.Describe());"));
 			W.Line(TEXT("return FString();"));
+			W.Close();
+			W.Line(FString::Printf(TEXT("double %s::RoundHalfAwayFromZero(double N, int32 Places)"), *Class));
+			W.Open();
+			W.Line(TEXT("const double Factor = FMath::Pow(10.0, static_cast<double>(Places));"));
+			W.Line(TEXT("// 2.345 * 100 is 234.49999999999997: cut to 15 significant digits so the binary form doesn't decide a half."));
+			W.Line(TEXT("ANSICHAR Buffer[64];"));
+			W.Line(TEXT("snprintf(Buffer, sizeof(Buffer), \"%.15g\", FMath::Abs(N) * Factor);"));
+			W.Line(TEXT("const double Scaled = FCStringAnsi::Atod(Buffer);"));
+			W.Line(TEXT("return NoNegativeZero(FMath::Sign(N) * FMath::RoundHalfFromZero(Scaled) / Factor);"));
+			W.Close();
+			W.Line();
+			W.Line(FString::Printf(TEXT("double %s::RoundTo(double N, const FTarinoiValue& Places)"), *Class));
+			W.Open();
+			W.Line(TEXT("const double Count = Number(Places);"));
+			W.Line(TEXT("if (Count != FMath::FloorToDouble(Count) || Count < 0.0)"));
+			W.Open();
+			W.Line(TEXT("UE_LOG(LogTarinoi, Error, TEXT(\"Core functions: RoundToPlaces needs a whole number of places, 0 or more, not %s.\"), *Places.Describe());"));
+			W.Line(TEXT("return 0.0;"));
+			W.Close();
+			W.Line(TEXT("return RoundHalfAwayFromZero(N, static_cast<int32>(Count));"));
+			W.Close();
+			W.Line();
+			W.Line(FString::Printf(TEXT("FRandomStream& %s::Rng()"), *Class));
+			W.Open();
+			W.Line(TEXT("static FRandomStream Stream(static_cast<int32>(FPlatformTime::Cycles()));"));
+			W.Line(TEXT("return Stream;"));
+			W.Close();
+			W.Line();
+			W.Line(FString::Printf(TEXT("double %s::RollInteger(double Low, double High)"), *Class));
+			W.Open();
+			W.Line(TEXT("const double From = FMath::CeilToDouble(FMath::Min(Low, High));"));
+			W.Line(TEXT("const double To = FMath::FloorToDouble(FMath::Max(Low, High));"));
+			W.Line(TEXT("if (To < From)"));
+			W.Open();
+			W.Line(TEXT("UE_LOG(LogTarinoi, Error, TEXT(\"Core functions: no whole number lies between %g and %g.\"), Low, High);"));
+			W.Line(TEXT("return 0.0;"));
+			W.Close();
+			W.Line(TEXT("return From + FMath::FloorToDouble(Rng().FRand() * (To - From + 1.0));"));
+			W.Close();
+			W.Line();
+			W.Line(FString::Printf(TEXT("double %s::ParseNumber(const FString& Text)"), *Class));
+			W.Open();
+			W.Line(TEXT("const FString Trimmed = Text.TrimStartAndEnd();"));
+			W.Line(TEXT("FRegexMatcher Matcher(FRegexPattern(TEXT(\"^[+-]?(\\\\d+(\\\\.\\\\d*)?|\\\\.\\\\d+)([eE][+-]?\\\\d+)?$\")), Trimmed);"));
+			W.Line(TEXT("if (!Matcher.FindNext())"));
+			W.Open();
+			W.Line(TEXT("UE_LOG(LogTarinoi, Error, TEXT(\"Core functions: not a number: \\\"%s\\\".\"), *Trimmed);"));
+			W.Line(TEXT("return 0.0;"));
+			W.Close();
+			W.Line(TEXT("return FCString::Atod(*Trimmed);"));
+			W.Close();
+			W.Line();
+			W.Line(FString::Printf(TEXT("int32 %s::VisitCount(const FTarinoiValue& Card) const"), *Class));
+			W.Open();
+			W.Line(TEXT("const UTarinoiRuntime* Runtime = Visits ? Visits.Get() : GetTypedOuter<UTarinoiRuntime>();"));
+			W.Line(TEXT("if (!Runtime)"));
+			W.Open();
+			W.Line(TEXT("UE_LOG(LogTarinoi, Error, TEXT(\"Core functions: no visit counts to read. Bind this collection through a runtime's bindings, or set Visits.\"));"));
+			W.Line(TEXT("return 0;"));
+			W.Close();
+			W.Line(TEXT("FString CardId;"));
+			W.Line(TEXT("if (Card.Type == ETarinoiValueType::String)"));
+			W.Open();
+			W.Line(TEXT("CardId = Card.StringValue;"));
+			W.Close();
+			W.Line(TEXT("else if (Card.Type == ETarinoiValueType::Json)"));
+			W.Open();
+			W.Line(TEXT("CardId = Runtime->GetContextCardId();"));
+			W.Close();
+			W.Line(TEXT("if (CardId.IsEmpty())"));
+			W.Open();
+			W.Line(TEXT("UE_LOG(LogTarinoi, Error, TEXT(\"Core functions: not a card: %s.\"), *Card.Describe());"));
+			W.Line(TEXT("return 0;"));
+			W.Close();
+			W.Line(TEXT("return Runtime->GetVisitCount(CardId);"));
 			W.Close();
 			OutSource = W.ToString();
 		}

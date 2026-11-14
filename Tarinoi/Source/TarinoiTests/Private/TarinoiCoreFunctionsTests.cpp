@@ -9,6 +9,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Bindings/TarinoiDispatcher.h"
+#include "TarinoiRuntime.h"
 #include "Codegen/TarinoiBindingValidator.h"
 #include "Fixtures/TarinoiFixtureCoreFunctions.h"
 #include "Fixtures/TarinoiFixtureGeneratedVariables.h"
@@ -154,6 +155,106 @@ void FTarinoiCoreFunctionsSpec::Define()
 			// Playback rejects these: "1" is not 1.
 			AddExpectedError(TEXT("expected a number"));
 			TestFalse("string vs number", Core->NumberEquals(Str(TEXT("1")), Num(1)));
+		});
+	});
+
+	Describe("core functions 0.2.0", [this]()
+	{
+		It("sets a flag to a computed value", [this]()
+		{
+			Core->SetFlagTo(Ref(TEXT("met")), FTarinoiValue::MakeBool(true));
+			TestTrue("true", Stored(TEXT("met")).BoolValue);
+			Core->SetFlagTo(Ref(TEXT("met")), FTarinoiValue::MakeBool(false));
+			TestFalse("false", Stored(TEXT("met")).BoolValue);
+		});
+
+		It("takes the smaller, the larger, clamps and drops the sign", [this]()
+		{
+			Vars->Values.Add(TEXT("hp"), Num(12));
+			TestEqual("min", Core->Min(Ref(TEXT("hp")), Num(10)), 10.0);
+			TestEqual("max", Core->Max(Ref(TEXT("hp")), Num(15)), 15.0);
+			TestEqual("clamp high", Core->Clamp(Ref(TEXT("hp")), Num(0), Num(10)), 10.0);
+			TestEqual("clamp low", Core->Clamp(Num(-3), Num(0), Num(10)), 0.0);
+			TestEqual("abs", Core->Abs(Num(-2.5)), 2.5);
+		});
+
+		It("rounds halves away from zero, whatever the binary representation", [this]()
+		{
+			const double In[] = {2.5, -2.5, 0.5, -0.5, 2.4, -2.6};
+			const double Out[] = {3, -3, 1, -1, 2, -3};
+			for (int32 I = 0; I < 6; ++I)
+			{
+				TestEqual(*FString::Printf(TEXT("Round(%g)"), In[I]), Core->Round(Num(In[I])), Out[I]);
+			}
+			TestEqual("2.345", Core->RoundToPlaces(Num(2.345), Num(2)), 2.35);
+			TestEqual("1.005", Core->RoundToPlaces(Num(1.005), Num(2)), 1.01);
+			TestEqual("-1.005", Core->RoundToPlaces(Num(-1.005), Num(2)), -1.01);
+			TestEqual("whole", Core->RoundToPlaces(Num(7), Num(0)), 7.0);
+			TestEqualSensitive("no negative zero", FTarinoiDispatcher::FormatNumber(Core->Round(Num(-0.4))), FString(TEXT("0")));
+			AddExpectedError(TEXT("RoundToPlaces needs a whole number"));
+			TestEqual("fractional places", Core->RoundToPlaces(Num(1), Num(1.5)), 0.0);
+		});
+
+		It("floors, ceils and truncates", [this]()
+		{
+			TestEqual("floor", Core->Floor(Num(-2.3)), -3.0);
+			TestEqual("ceiling", Core->Ceiling(Num(-2.7)), -2.0);
+			TestEqual("truncate down", Core->Truncate(Num(-2.7)), -2.0);
+			TestEqual("truncate up", Core->Truncate(Num(2.7)), 2.0);
+			TestEqualSensitive("no negative zero", FTarinoiDispatcher::FormatNumber(Core->Truncate(Num(-0.5))), FString(TEXT("0")));
+		});
+
+		It("converts between numbers and text the same way everywhere", [this]()
+		{
+			TestEqualSensitive("whole", Core->NumberToString(Num(4)), FString(TEXT("4")));
+			TestEqualSensitive("fraction", Core->NumberToString(Num(4.5)), FString(TEXT("4.5")));
+			TestEqual("padded", Core->StringToNumber(Str(TEXT(" 4.5 "))), 4.5);
+			TestEqual("exponent", Core->StringToNumber(Str(TEXT("-1e3"))), -1000.0);
+			TestEqual("leading point", Core->StringToNumber(Str(TEXT(".5"))), 0.5);
+			AddExpectedError(TEXT("not a number"), EAutomationExpectedErrorFlags::Contains, 5);
+			for (const TCHAR* Text : {TEXT("abc"), TEXT("4,5"), TEXT("1.2.3"), TEXT("0x10"), TEXT("Infinity")})
+			{
+				TestEqual(Text, Core->StringToNumber(Str(Text)), 0.0);
+			}
+		});
+
+		It("rolls whole numbers inclusively, and chances below the probability", [this]()
+		{
+			TSet<double> Seen;
+			for (int32 I = 0; I < 300; ++I)
+			{
+				const double Roll = Core->RandomInteger(Num(1), Num(6));
+				TestTrue(*FString::Printf(TEXT("roll %g"), Roll), Roll >= 1 && Roll <= 6 && Roll == FMath::FloorToDouble(Roll));
+				Seen.Add(Roll);
+			}
+			TestEqual("every face", Seen.Num(), 6);
+			for (int32 I = 0; I < 50; ++I)
+			{
+				const double R = Core->RandomInteger(Num(3.5), Num(1.5));
+				TestTrue("inwards, either order", R == 2 || R == 3);
+			}
+			for (int32 I = 0; I < 100; ++I)
+			{
+				const double R = Core->Random();
+				TestTrue("unit interval", R >= 0 && R < 1);
+			}
+			TestFalse("never", Core->Chance(Num(0)));
+			TestTrue("always", Core->Chance(Num(1)));
+			AddExpectedError(TEXT("no whole number lies between"));
+			TestEqual("empty range", Core->RandomInteger(Num(1.2), Num(1.8)), 0.0);
+		});
+
+		It("counts visits to a card by id or to the calling card, through a runtime", [this]()
+		{
+			TStrongObjectPtr<UTarinoiRuntime> Runtime(NewObject<UTarinoiRuntime>());
+			Runtime->VisitCounts.Add(TEXT("DwlD3-K_Oe"), 1);
+			Core->Visits = Runtime.Get();
+			TestTrue("visited", Core->CardVisited(Str(TEXT("DwlD3-K_Oe"))));
+			TestFalse("never", Core->CardVisited(Str(TEXT("never"))));
+			TestEqual("count", Core->CardVisitCount(Str(TEXT("DwlD3-K_Oe"))), 1.0);
+			AddExpectedError(TEXT("not a card"));
+			TestEqual("a variable is not a card", Core->CardVisitCount(Ref(TEXT("hp"))), 0.0);
+			Core->Visits = nullptr;
 		});
 	});
 

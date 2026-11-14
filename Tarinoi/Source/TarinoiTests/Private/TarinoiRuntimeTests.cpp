@@ -9,7 +9,9 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Bindings/TarinoiBindings.h"
+#include "TarinoiExpressionTestBindings.h"
 #include "TarinoiRuntimeHarness.h"
+#include "TarinoiTestBindings.h"
 #include "Misc/Paths.h"
 #include "Sync/TarinoiCredentials.h"
 #include "TarinoiTestHelpers.h"
@@ -952,6 +954,116 @@ void FTarinoiRuntimeSpec::Define()
 					TestTrue("actionable", H->Events->SyncsFailed[0].Contains(TEXT("API token")));
 				}
 			});
+		});
+	});
+
+	Describe("expressions in play", [this]()
+	{
+		auto BindState = [this]() -> TPair<UTarinoiMapVariables*, UTarinoiStateTestFunctions*>
+		{
+			UTarinoiMapVariables* Vars = NewObject<UTarinoiMapVariables>(H->Runtime.Get());
+			UTarinoiStateTestFunctions* Fns = NewObject<UTarinoiStateTestFunctions>(H->Runtime.Get());
+			Fns->Runtime = H->Runtime.Get();
+			H->Runtime->GetBindings()->BindVariables(TEXT("v"), Vars);
+			H->Runtime->GetBindings()->BindFunctions(TEXT("g"), Fns);
+			TTarinoiMap<FString> Types;
+			Types.Add(TEXT("v.gold"), TEXT("number"));
+			Types.Add(TEXT("v.name"), TEXT("string"));
+			H->Runtime->GetDispatcher()->SetVariableTypes(Types);
+			TTarinoiMap<FString> Effects;
+			Effects.Add(TEXT("g.Shout"), TEXT("pure"));
+			Effects.Add(TEXT("g.IsContext"), TEXT("pure"));
+			Effects.Add(TEXT("g.Effect"), TEXT("mutation"));
+			Effects.Add(TEXT("g.AddGold"), TEXT("mutation"));
+			H->Runtime->GetDispatcher()->SetFunctionEffects(Effects);
+			return {Vars, Fns};
+		};
+
+		It("shows a line's values before its own functions run", [this, BindState]()
+		{
+			H->Configure();
+			const auto State = BindState();
+			State.Key->Values.Add(TEXT("gold"), FTarinoiValue::MakeNumber(5));
+			H->Store->Add(TEXT("c1"), FCard::Line(TEXT("You have {{ Var.v.gold }} gold.")).Mode(TEXT("npc"))
+				.Data(TEXT("give"), TEXT("Fn.g.AddGold(Var.v.gold)")).To(TEXT("flow:end")));
+			H->Start(TEXT("c1"));
+			TestEqualSensitive("rendered", H->LastLine().Line, FString(TEXT("You have 5 gold.")));
+			TestEqualSensitive("raw", H->LastLine().LineRaw, FString(TEXT("You have {{ Var.v.gold }} gold.")));
+			TestEqual("function still ran", State.Key->Values.FindRef(TEXT("gold")).NumberValue, 15.0);
+		});
+
+		It("treats calls in a line as values, never side effects", [this, BindState]()
+		{
+			H->Configure();
+			const auto State = BindState();
+			H->Store->Add(TEXT("c1"), FCard::Line(TEXT("{{ Fn.g.Shout('hey') }} [{{ Fn.g.Effect() }}]")).Mode(TEXT("npc")).To(TEXT("flow:end")));
+			AddExpectedError(TEXT("not declared pure"));
+			H->Start(TEXT("c1"));
+			TestEqualSensitive("rendered", H->LastLine().Line, FString(TEXT("HEY []")));
+			TestEqual("no mutation for display", State.Value->Calls.Num(), 0);
+		});
+
+		It("offers choices rendered, and reports the one chosen as offered", [this, BindState]()
+		{
+			H->Configure();
+			const auto State = BindState();
+			State.Key->Values.Add(TEXT("gold"), FTarinoiValue::MakeNumber(5));
+			H->Store->Add(TEXT("hub"), FCard::Blank().To({TEXT("a"), TEXT("b")}));
+			H->Store->Add(TEXT("a"), FCard::Line(TEXT("Pay {{ Var.v.gold }}")).Mode(TEXT("pc")).Geo(0)
+				.Data(TEXT("pay"), TEXT("Fn.g.AddGold(Var.v.gold)")).To(TEXT("flow:end")));
+			H->Store->Add(TEXT("b"), FCard::Line(TEXT("Leave")).Mode(TEXT("pc")).Geo(1).To(TEXT("flow:end")));
+			H->Start(TEXT("hub"));
+			TarinoiTest::Strings(*this, TEXT("offered"), H->ChoiceLines(), {TEXT("Pay 5"), TEXT("Leave")});
+			TestEqualSensitive("raw", H->Choices()[0].LineRaw, FString(TEXT("Pay {{ Var.v.gold }}")));
+			H->Select(0);
+			TestEqualSensitive("as offered", H->Events->ChoicesMade[0].Line, FString(TEXT("Pay 5")));
+			TestEqual("paid", State.Key->Values.FindRef(TEXT("gold")).NumberValue, 15.0);
+		});
+
+		It("evaluates a candidate's condition with the candidate as the context card", [this, BindState]()
+		{
+			H->Configure();
+			BindState();
+			H->Store->Add(TEXT("hub"), FCard::Blank().To({TEXT("a"), TEXT("b"), TEXT("c")}));
+			H->Store->Add(TEXT("a"), FCard::Line(TEXT("A")).Mode(TEXT("pc")).Geo(0).Condition(TEXT("Fn.g.IsContext('a')")).To(TEXT("flow:end")));
+			H->Store->Add(TEXT("b"), FCard::Line(TEXT("B")).Mode(TEXT("pc")).Geo(1).Condition(TEXT("Fn.g.IsContext('hub')")).To(TEXT("flow:end")));
+			H->Store->Add(TEXT("c"), FCard::Line(TEXT("C")).Mode(TEXT("pc")).Geo(2).To(TEXT("flow:end")));
+			H->Start(TEXT("hub"));
+			TarinoiTest::Strings(*this, TEXT("b is evaluated as b"), H->ChoiceLines(), {TEXT("A"), TEXT("C")});
+		});
+
+		It("fails a condition closed when it cannot be evaluated", [this, BindState]()
+		{
+			H->Configure();
+			BindState();
+			H->Store->Add(TEXT("hub"), FCard::Blank().To({TEXT("a"), TEXT("b"), TEXT("c"), TEXT("d")}));
+			H->Store->Add(TEXT("a"), FCard::Line(TEXT("Broken")).Mode(TEXT("pc")).Geo(0).Condition(TEXT("Var.v.gold >")).To(TEXT("flow:end")));
+			H->Store->Add(TEXT("b"), FCard::Line(TEXT("Mistyped")).Mode(TEXT("pc")).Geo(1).Condition(TEXT("Var.v.name + 1 > 0")).To(TEXT("flow:end")));
+			H->Store->Add(TEXT("c"), FCard::Line(TEXT("Fine")).Mode(TEXT("pc")).Geo(2).To(TEXT("flow:end")));
+			H->Store->Add(TEXT("d"), FCard::Line(TEXT("Also fine")).Mode(TEXT("pc")).Geo(3).To(TEXT("flow:end")));
+			AddExpectedError(TEXT("can't parse"));
+			AddExpectedError(TEXT("same type"));
+			H->Start(TEXT("hub"));
+			TarinoiTest::Strings(*this, TEXT("0.2.0 showed both broken lines"), H->ChoiceLines(), {TEXT("Fine"), TEXT("Also fine")});
+		});
+
+		It("counts a visit to each card the flow leaves, at the end of the step", [this]()
+		{
+			H->Configure();
+			H->Store->Add(TEXT("s"), FCard::Start().To(TEXT("b")));
+			H->Store->Add(TEXT("b"), FCard::Blank().To(TEXT("l1")));
+			H->Store->Add(TEXT("l1"), FCard::Line(TEXT("One")).Mode(TEXT("npc")).To(TEXT("l2")));
+			H->Store->Add(TEXT("l2"), FCard::Line(TEXT("Two")).Mode(TEXT("npc")).To(TEXT("flow:end")));
+			H->Start(TEXT("s"));
+			TestEqual("start", H->Runtime->GetVisitCount(TEXT("s")), 1);
+			TestEqual("blank", H->Runtime->GetVisitCount(TEXT("b")), 1);
+			TestEqual("a line on display has not been left", H->Runtime->GetVisitCount(TEXT("l1")), 0);
+			H->Advance();
+			TestEqual("l1 left", H->Runtime->GetVisitCount(TEXT("l1")), 1);
+			H->Advance();
+			TestEqual("l2 left", H->Runtime->GetVisitCount(TEXT("l2")), 1);
+			H->Start(TEXT("s"));
+			TestEqual("across dialogues", H->Runtime->GetVisitCount(TEXT("s")), 2);
 		});
 	});
 }
