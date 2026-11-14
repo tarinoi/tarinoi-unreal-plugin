@@ -245,9 +245,12 @@ FString FTarinoiDispatcher::FormatNumber(double Number)
 		return TEXT("0");
 	}
 
-	// FString::Printf wants a literal format, so the precision goes through the C library.
-	// A locale with a decimal comma would show here; Tarinoi's form always has a point.
-	ANSICHAR Buffer[64];
+	// The fewest significant digits that read back as the same number. %g finds them, but
+	// writes 10 as 1e+01, so the digits are then written out in fixed notation: as many
+	// decimals as the digits reach below the point. FString::Printf wants a literal format, so
+	// the precision goes through the C library; a locale's decimal comma is put right.
+	ANSICHAR Buffer[400];
+	int32 Digits = 17;
 	for (int32 Precision = 1; Precision <= 17; ++Precision)
 	{
 		snprintf(Buffer, sizeof(Buffer), "%.*g", Precision, Number);
@@ -255,10 +258,25 @@ FString FTarinoiDispatcher::FormatNumber(double Number)
 		Text.ReplaceCharInline(TEXT(','), TEXT('.'));
 		if (FCString::Atod(*Text) == Number)
 		{
-			return Text;
+			Digits = Precision;
+			break;
 		}
 	}
-	return FString::Printf(TEXT("%.17g"), Number);
+	const int32 Exponent = FMath::FloorToInt32(FMath::LogX(10.0, FMath::Abs(Number)));
+	const int32 Decimals = FMath::Clamp(Digits - 1 - Exponent, 0, 340);
+	snprintf(Buffer, sizeof(Buffer), "%.*f", Decimals, Number);
+	FString Text(ANSI_TO_TCHAR(Buffer));
+	Text.ReplaceCharInline(TEXT(','), TEXT('.'));
+	if (Text.Contains(TEXT(".")))
+	{
+		// log10 can land a hair under a power of ten and ask for one decimal too many.
+		while (Text.EndsWith(TEXT("0")))
+		{
+			Text.LeftChopInline(1);
+		}
+		Text.RemoveFromEnd(TEXT("."));
+	}
+	return Text;
 }
 
 // ---------------------------------------------------------------------------------------------

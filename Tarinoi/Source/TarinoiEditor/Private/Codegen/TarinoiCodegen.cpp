@@ -18,8 +18,9 @@
 namespace
 {
 	/**
-	 * Members every binding class already has. An authored function or variable with one of these
-	 * names would hide or clash with it, so it gets a prefix instead.
+	 * Members every binding class already has, and the parameter names of the overrides codegen
+	 * writes. An authored function or variable with one of these names would hide or clash with
+	 * it, so it gets a prefix instead.
 	 */
 	const TSet<FString>& ReservedMembers()
 	{
@@ -31,6 +32,9 @@ namespace
 			TEXT("AddReferencedObjects"), TEXT("CallFunctionByNameWithArguments"), TEXT("StaticClass"), TEXT("FindFunction"),
 			TEXT("HasFunction"), TEXT("TryInvoke"), TEXT("ArityMatches"), TEXT("LogUnimplemented"), TEXT("GetVariable"),
 			TEXT("SetVariable"), TEXT("GetEntity"), TEXT("GetCollectionIdentifier"), TEXT("Collection"),
+			// The parameters of the generated overrides: a member of the same name would be shadowed
+			// by them, which -Wshadow makes an error, and the getter would read the parameter.
+			TEXT("Name"), TEXT("Value"), TEXT("Args"), TEXT("OutResult"),
 		};
 		return Names;
 	}

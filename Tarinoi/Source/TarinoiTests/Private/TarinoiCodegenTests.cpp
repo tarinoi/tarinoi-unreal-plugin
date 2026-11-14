@@ -194,6 +194,8 @@ void FTarinoiCodegenSpec::Define()
 			TestTrue("string", Code.Contains(TEXT("FString PlayerName = TEXT(\"Ad\\u00e4 \\\"the\\\" Bold\");")));
 			TestTrue("unset string", Code.Contains(TEXT("FString Mood;")));
 			TestTrue("other", Code.Contains(TEXT("FTarinoiValue Anything;")));
+			TestTrue("a variable called name doesn't shadow the getter's parameter", Code.Contains(TEXT("FString VarName;")));
+			TestTrue("and is still keyed on its authored name", Code.Contains(TEXT("VarName = Value.ToString();")));
 		});
 
 		It("keys variable access on the authored name", [this]()

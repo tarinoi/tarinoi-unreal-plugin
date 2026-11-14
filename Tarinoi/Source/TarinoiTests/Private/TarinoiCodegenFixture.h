@@ -105,7 +105,11 @@ namespace TarinoiCodegenFixture
 		FTarinoiVariableDecl Anything;
 		Anything.Name = TEXT("anything");
 		Anything.DataType = TEXT("object");
-		Model.Variables.Add(TEXT("state"), {Met, Gold, PlayerName, Mood, Anything});
+		// Named like the generated getter's parameter: must not shadow it.
+		FTarinoiVariableDecl NameVar;
+		NameVar.Name = TEXT("name");
+		NameVar.DataType = TEXT("string");
+		Model.Variables.Add(TEXT("state"), {Met, Gold, PlayerName, Mood, Anything, NameVar});
 
 		FTarinoiListDecl Thresholds;
 		Thresholds.Identifier = TEXT("thresholds");

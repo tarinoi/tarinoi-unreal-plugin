@@ -42,6 +42,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tarinoi|Var.state")
 	FString Mood;
 
+	/** Var.state.name */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tarinoi|Var.state")
+	FString VarName;
+
 	/** Var.state.player_name */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tarinoi|Var.state")
 	FString PlayerName = TEXT("Ad\u00e4 \"the\" Bold");

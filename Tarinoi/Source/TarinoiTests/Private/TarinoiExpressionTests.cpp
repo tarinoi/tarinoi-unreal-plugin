@@ -261,6 +261,12 @@ void FTarinoiExpressionSpec::Define()
 			TestEqualSensitive("negative", FTarinoiDispatcher::FormatNumber(-2.5), FString(TEXT("-2.5")));
 			TestEqualSensitive("negative zero", FTarinoiDispatcher::FormatNumber(-0.0), FString(TEXT("0")));
 			TestEqualSensitive("big", FTarinoiDispatcher::FormatNumber(1234567.0), FString(TEXT("1234567")));
+			TestEqualSensitive("ten", FTarinoiDispatcher::FormatNumber(10.0), FString(TEXT("10")));
+			TestEqualSensitive("hundred", FTarinoiDispatcher::FormatNumber(100.0), FString(TEXT("100")));
+			TestEqualSensitive("thousandth", FTarinoiDispatcher::FormatNumber(0.001), FString(TEXT("0.001")));
+			TestEqualSensitive("a third", FTarinoiDispatcher::FormatNumber(1.0 / 3.0), FString(TEXT("0.3333333333333333")));
+			TestEqualSensitive("tenths", FTarinoiDispatcher::FormatNumber(0.1 + 0.2), FString(TEXT("0.30000000000000004")));
+			TestEqualSensitive("negative ten", FTarinoiDispatcher::FormatNumber(-10.0), FString(TEXT("-10")));
 		});
 	});
 

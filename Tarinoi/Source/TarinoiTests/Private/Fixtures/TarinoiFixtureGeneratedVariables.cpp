@@ -24,6 +24,10 @@ FTarinoiValue UTarinoiFixtureStateVariables::GetVariable_Implementation(FName Na
 	{
 		return FTarinoiValue::MakeString(Mood);
 	}
+	if (Name == FName(TEXT("name")))
+	{
+		return FTarinoiValue::MakeString(VarName);
+	}
 	if (Name == FName(TEXT("player_name")))
 	{
 		return FTarinoiValue::MakeString(PlayerName);
@@ -52,6 +56,11 @@ void UTarinoiFixtureStateVariables::SetVariable_Implementation(FName Name, const
 	if (Name == FName(TEXT("mood")))
 	{
 		Mood = Value.ToString();
+		return;
+	}
+	if (Name == FName(TEXT("name")))
+	{
+		VarName = Value.ToString();
 		return;
 	}
 	if (Name == FName(TEXT("player_name")))
