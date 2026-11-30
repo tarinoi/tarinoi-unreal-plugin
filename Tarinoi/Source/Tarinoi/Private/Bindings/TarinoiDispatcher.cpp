@@ -150,6 +150,60 @@ FTarinoiValue FTarinoiDispatcher::EvalValue(const FString& Expression)
 	return Value;
 }
 
+FTarinoiValue FTarinoiDispatcher::EvalSelector(const FString& Expression)
+{
+	const FTarinoiExprPtr Node = Ast(Expression);
+	if (!Node.IsValid())
+	{
+		return FTarinoiValue::None();
+	}
+	if (TarinoiExpressionParser::IsCall(Node))
+	{
+		return EvalCall(Expression);
+	}
+
+	FTarinoiValue Value;
+	FString Error;
+	if (!Eval(*Node, false, Value, Error))
+	{
+		Report(Expression, FString::Printf(TEXT("output selector '%s' failed: %s"), *Expression, *Error));
+		return FTarinoiValue::None();
+	}
+	if (Value.Type != ETarinoiValueType::Bool)
+	{
+		Report(Expression, FString::Printf(TEXT("output selector '%s' is %s, not true or false"),
+			*Expression, *Value.Describe()));
+		return FTarinoiValue::None();
+	}
+	return Value;
+}
+
+bool FTarinoiDispatcher::SelectorBound(const FString& Expression)
+{
+	const FTarinoiParseResult& Result = Parsed(Expression);
+	return !Result.IsOk() || !Result.Ast.IsValid() || CallsBound(*Result.Ast);
+}
+
+bool FTarinoiDispatcher::CallsBound(const FTarinoiExpr& Node) const
+{
+	if (Node.Kind == ETarinoiExprKind::Call)
+	{
+		const UTarinoiFunctionCollection* Functions = Bindings.IsValid() ? Bindings->GetFunctions(Node.Collection) : nullptr;
+		if (!Functions || !Functions->HasFunction(FName(*Node.Name)))
+		{
+			return false;
+		}
+	}
+	for (const TSharedRef<const FTarinoiExpr>& Child : Node.Children)
+	{
+		if (!CallsBound(*Child))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 bool FTarinoiDispatcher::HasCall(const FString& Expression)
 {
 	if (Expression.IsEmpty() || !Bindings.IsValid())

@@ -590,9 +590,10 @@ void UTarinoiRuntime::FollowNamedPins(const TSharedPtr<FJsonObject>& Card, const
 		UE_LOG(LogTarinoi, Warning, TEXT("Runtime: card '%s' has an unfilled template in its output selector '%s'; asking for the pin instead."),
 			*CardId, *Selector);
 	}
-	else if (!Selector.IsEmpty() && Dispatcher.IsValid() && Dispatcher->HasCall(Selector))
+	else if (!Selector.IsEmpty() && Dispatcher.IsValid() && Dispatcher->SelectorBound(Selector))
 	{
-		const FTarinoiValue Result = Dispatcher->EvalCall(Selector);
+		// A single call names the pin; any other selector is a condition (§5.5).
+		const FTarinoiValue Result = Dispatcher->EvalSelector(Selector);
 		const FString PinName = SelectorPin(Result, NamedPins);
 		UE_LOG(LogTarinoi, Verbose, TEXT("output_selector '%s' [card:%s] -> %s -> '%s'"), *Selector, *CardId, *Result.ToString(), *PinName);
 
@@ -600,6 +601,13 @@ void UTarinoiRuntime::FollowNamedPins(const TSharedPtr<FJsonObject>& Card, const
 		{
 			return P.Key.Equals(PinName, ESearchCase::CaseSensitive);
 		});
+
+		if (Result.IsNone())
+		{
+			PendingSystemLines.Reset();
+			RaiseError(FString::Printf(TEXT("Card '%s' has an output selector that could not be evaluated: '%s'."), *CardId, *Selector));
+			return;
+		}
 
 		if (!Match || Match->Value.IsEmpty())
 		{
@@ -627,7 +635,7 @@ void UTarinoiRuntime::FollowNamedPins(const TSharedPtr<FJsonObject>& Card, const
 	}
 	else if (!Selector.IsEmpty())
 	{
-		UE_LOG(LogTarinoi, Error, TEXT("Runtime: card '%s' uses the output selector '%s', which is not bound; asking for the pin instead."),
+		UE_LOG(LogTarinoi, Error, TEXT("Runtime: card '%s' uses the output selector '%s', which calls a function that is not bound; asking for the pin instead."),
 			*CardId, *Selector);
 	}
 

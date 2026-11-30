@@ -601,6 +601,49 @@ void FTarinoiRuntimeSpec::Define()
 			TestEqual("errors", H->Events->Errors.Num(), 1);
 		});
 
+		It("follows the pass pin when a condition selector is true", [this, BooleanFork]()
+		{
+			H->Configure();
+			UTarinoiSpyFunctions* Spy = H->BindSpy();
+			BooleanFork(TEXT("Fn.g.True() && !Fn.g.False()"), {TEXT("pass>>p"), TEXT("fail>>f")});
+			H->Start(TEXT("c1"));
+			TestEqualSensitive("text", H->LastLine().Line, FString(TEXT("At p")));
+			TarinoiTest::Strings(*this, TEXT("calls"), Spy->Calls, {TEXT("True"), TEXT("False")});
+		});
+
+		It("follows the fail pin when a condition selector is false, short-circuiting", [this, BooleanFork]()
+		{
+			H->Configure();
+			UTarinoiSpyFunctions* Spy = H->BindSpy();
+			BooleanFork(TEXT("Fn.g.False() && Fn.g.Effect()"), {TEXT("true>>t"), TEXT("false>>x")});
+			H->Start(TEXT("c1"));
+			TestEqualSensitive("text", H->LastLine().Line, FString(TEXT("At x")));
+			TarinoiTest::Strings(*this, TEXT("&& never reaches Effect"), Spy->Calls, {TEXT("False")});
+		});
+
+		It("asks for the pin when a condition selector calls an unbound function", [this, BooleanFork]()
+		{
+			H->Configure();
+			UTarinoiSpyFunctions* Spy = H->BindSpy();
+			BooleanFork(TEXT("Fn.g.True() && Fn.nope.Check()"), {TEXT("pass>>p"), TEXT("fail>>f")});
+			AddExpectedError(TEXT("not bound"));
+			H->Start(TEXT("c1"));
+			TestTrue("awaiting pin", H->State() == ETarinoiDialogueState::AwaitingPin);
+			TestEqual("nothing runs until every call is bound", Spy->Calls.Num(), 0);
+		});
+
+		It("stops with an error when a condition selector is not true or false", [this, BooleanFork]()
+		{
+			H->Configure();
+			H->BindSpy();
+			BooleanFork(TEXT("Fn.g.False() || Fn.g.PickPin()"), {TEXT("pass>>p"), TEXT("fail>>f")});
+			AddExpectedError(TEXT("not true or false"));
+			AddExpectedError(TEXT("could not be evaluated"));
+			H->Start(TEXT("c1"));
+			TestEqual("errors: not routed to fail", H->Events->Errors.Num(), 1);
+			TestEqual("no lines", H->Events->Lines.Num(), 0);
+		});
+
 		It("falls back to picking by hand when the selector is not bound", [this]()
 		{
 			H->Configure();

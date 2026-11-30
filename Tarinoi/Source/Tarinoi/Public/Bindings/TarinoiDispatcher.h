@@ -83,6 +83,19 @@ public:
 	/** Evaluates any expression and returns its value; None when it fails. */
 	FTarinoiValue EvalValue(const FString& Expression);
 
+	/**
+	 * Evaluates an output selector (§5.5). A single call gives the call's result; any other
+	 * expression is a condition, so true or false. None when it can't be evaluated, or when a
+	 * condition isn't true or false (logged once).
+	 */
+	FTarinoiValue EvalSelector(const FString& Expression);
+
+	/**
+	 * Whether every function an expression calls is bound: whether an output selector can route
+	 * at all. Text that doesn't parse counts as bound, so that evaluating it reports the error.
+	 */
+	bool SelectorBound(const FString& Expression);
+
 	/** Whether a call names a function that is bound and exists, without calling it. */
 	bool HasCall(const FString& Expression);
 
@@ -110,6 +123,7 @@ private:
 	void Report(const FString& Key, const FString& Message);
 
 	bool Eval(const FTarinoiExpr& Node, bool bLine, FTarinoiValue& Out, FString& Error);
+	bool CallsBound(const FTarinoiExpr& Node) const;
 	bool Unary(const FTarinoiExpr& Node, bool bLine, FTarinoiValue& Out, FString& Error);
 	bool Binary(const FTarinoiExpr& Node, bool bLine, FTarinoiValue& Out, FString& Error);
 	bool ReadRef(const FTarinoiExpr& Node, bool bLine, FTarinoiValue& Out, FString& Error);
