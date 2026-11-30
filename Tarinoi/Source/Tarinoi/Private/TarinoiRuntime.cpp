@@ -17,6 +17,29 @@ const TCHAR* FTarinoiDialogueLine::SystemCardId = TEXT("__system__");
 
 namespace
 {
+	/**
+	 * The pin an output selector's result names, or empty if none. A bool is the pass/fail
+	 * shorthand: true takes "pass", else "true"; false takes "fail", else "false". Any other
+	 * result names the pin of that exact name.
+	 */
+	FString SelectorPin(const FTarinoiValue& Result, const TArray<TPair<FString, FString>>& NamedPins)
+	{
+		const FTarinoiValue Value = Result.Resolve();
+		if (Value.Type != ETarinoiValueType::Bool)
+		{
+			return Value.ToString();
+		}
+		const TCHAR* const Wanted[2] = {Value.BoolValue ? TEXT("pass") : TEXT("fail"), Value.BoolValue ? TEXT("true") : TEXT("false")};
+		for (const TCHAR* Name : Wanted)
+		{
+			if (NamedPins.ContainsByPredicate([Name](const TPair<FString, FString>& P) { return P.Key.Equals(Name, ESearchCase::CaseSensitive); }))
+			{
+				return Name;
+			}
+		}
+		return FString();
+	}
+
 	/** Splits "pin>>target". Returns false for a connection without the separator. */
 	bool SplitConnection(const FString& Connection, FString& OutPin, FString& OutTarget)
 	{
@@ -569,8 +592,9 @@ void UTarinoiRuntime::FollowNamedPins(const TSharedPtr<FJsonObject>& Card, const
 	}
 	else if (!Selector.IsEmpty() && Dispatcher.IsValid() && Dispatcher->HasCall(Selector))
 	{
-		const FString PinName = Dispatcher->EvalCall(Selector).ToString();
-		UE_LOG(LogTarinoi, Verbose, TEXT("output_selector '%s' [card:%s] -> '%s'"), *Selector, *CardId, *PinName);
+		const FTarinoiValue Result = Dispatcher->EvalCall(Selector);
+		const FString PinName = SelectorPin(Result, NamedPins);
+		UE_LOG(LogTarinoi, Verbose, TEXT("output_selector '%s' [card:%s] -> %s -> '%s'"), *Selector, *CardId, *Result.ToString(), *PinName);
 
 		const TPair<FString, FString>* Match = NamedPins.FindByPredicate([&PinName](const TPair<FString, FString>& P)
 		{
@@ -587,8 +611,8 @@ void UTarinoiRuntime::FollowNamedPins(const TSharedPtr<FJsonObject>& Card, const
 			{
 				Available.Add(Pin.Key);
 			}
-			RaiseError(FString::Printf(TEXT("Card '%s' has no pin '%s', which its output selector returned. Pins available: %s."),
-				*CardId, *PinName, *FString::Join(Available, TEXT(", "))));
+			RaiseError(FString::Printf(TEXT("Card '%s' has no pin for '%s', which its output selector returned. Pins available: %s."),
+				*CardId, *Result.ToString(), *FString::Join(Available, TEXT(", "))));
 			return;
 		}
 

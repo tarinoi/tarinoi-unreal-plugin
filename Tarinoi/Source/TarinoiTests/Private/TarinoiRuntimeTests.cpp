@@ -526,11 +526,79 @@ void FTarinoiRuntimeSpec::Define()
 			H->Configure();
 			H->BindSpy()->PinToReturn = TEXT("nonexistent");
 			H->Store->Add(TEXT("c1"), FCard::Blank().Selector(TEXT("Fn.g.PickPin()")).Connect({TEXT("success>>good"), TEXT("failure>>bad")}));
-			AddExpectedError(TEXT("has no pin 'nonexistent'"));
+			AddExpectedError(TEXT("has no pin for 'nonexistent'"));
 			H->Start(TEXT("c1"));
 			TestEqual("errors", H->Events->Errors.Num(), 1);
 			TestEqual("stalling is not ending", H->Events->EndedCount, 0);
 			TestEqual("no lines", H->Events->Lines.Num(), 0);
+		});
+
+		// A blank fork on c1 with the given selector and wires, and a line at each target.
+		auto BooleanFork = [this](const TCHAR* Selector, std::initializer_list<const TCHAR*> Connections)
+		{
+			H->Store->Add(TEXT("c1"), FCard::Blank().Selector(Selector).Connect(Connections));
+			for (const TCHAR* Target : {TEXT("p"), TEXT("f"), TEXT("t"), TEXT("x")})
+			{
+				H->Store->Add(Target, FCard::Line(*(FString(TEXT("At ")) + Target)).Mode(TEXT("npc")).To(TEXT("flow:end")));
+			}
+		};
+
+		It("follows the pass pin when a selector returns true", [this, BooleanFork]()
+		{
+			H->Configure();
+			UTarinoiSpyFunctions* Spy = H->BindSpy();
+			BooleanFork(TEXT("Fn.g.True()"), {TEXT("pass>>p"), TEXT("fail>>f")});
+			H->Start(TEXT("c1"));
+			TestEqualSensitive("text", H->LastLine().Line, FString(TEXT("At p")));
+			TarinoiTest::Strings(*this, TEXT("the selector runs once"), Spy->Calls, {TEXT("True")});
+		});
+
+		It("follows the fail pin when a selector returns false", [this, BooleanFork]()
+		{
+			H->Configure();
+			H->BindSpy();
+			BooleanFork(TEXT("Fn.g.False()"), {TEXT("pass>>p"), TEXT("fail>>f")});
+			H->Start(TEXT("c1"));
+			TestEqualSensitive("text", H->LastLine().Line, FString(TEXT("At f")));
+		});
+
+		It("falls back to true and false pins for a boolean selector", [this, BooleanFork]()
+		{
+			H->Configure();
+			H->BindSpy();
+			BooleanFork(TEXT("Fn.g.False()"), {TEXT("true>>t"), TEXT("false>>x")});
+			H->Start(TEXT("c1"));
+			TestEqualSensitive("text", H->LastLine().Line, FString(TEXT("At x")));
+		});
+
+		It("prefers pass over true for a boolean selector", [this, BooleanFork]()
+		{
+			H->Configure();
+			H->BindSpy();
+			BooleanFork(TEXT("Fn.g.True()"), {TEXT("true>>t"), TEXT("pass>>p"), TEXT("fail>>f")});
+			H->Start(TEXT("c1"));
+			TestEqualSensitive("text", H->LastLine().Line, FString(TEXT("At p")));
+		});
+
+		It("matches boolean pin names exactly", [this, BooleanFork]()
+		{
+			H->Configure();
+			H->BindSpy();
+			BooleanFork(TEXT("Fn.g.True()"), {TEXT("Pass>>p"), TEXT("fail>>f")});
+			AddExpectedError(TEXT("has no pin for 'true'"));
+			H->Start(TEXT("c1"));
+			TestEqual("errors", H->Events->Errors.Num(), 1);
+			TestEqual("no lines", H->Events->Lines.Num(), 0);
+		});
+
+		It("treats the string true as a pin name, not a boolean", [this, BooleanFork]()
+		{
+			H->Configure();
+			H->BindSpy()->PinToReturn = TEXT("true");
+			BooleanFork(TEXT("Fn.g.PickPin()"), {TEXT("pass>>p"), TEXT("fail>>f")});
+			AddExpectedError(TEXT("has no pin for 'true'"));
+			H->Start(TEXT("c1"));
+			TestEqual("errors", H->Events->Errors.Num(), 1);
 		});
 
 		It("falls back to picking by hand when the selector is not bound", [this]()
