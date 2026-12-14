@@ -10,7 +10,6 @@
 	"DocsURL": "https://tarinoi.app/docs/plugins/unreal.html",
 	"MarketplaceURL": "",
 	"SupportURL": "https://github.com/tarinoi/tarinoi-unreal-plugin/issues",
-	"EngineVersion": "5.8.0",
 	"CanContainContent": false,
 	"IsBetaVersion": true,
 	"IsExperimentalVersion": false,

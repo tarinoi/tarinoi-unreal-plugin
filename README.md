@@ -4,7 +4,7 @@ Tarinoi dialogue for Unreal Engine. Sync authored dialogue content from the Tari
 into a local SQLite database, evaluate authored conditions and functions against your game's
 own code (C++ or Blueprint), and play dialogue back through a small event-based runtime.
 
-Requires **Unreal Engine 5.8** and a **C++ project**: the plugin ships as source, and the
+Requires **Unreal Engine 5.8 or 5.9** and a **C++ project**: the plugin ships as source, and the
 bindings it generates for your content are C++ classes you can extend in C++ or Blueprint.
 
 > **Status: early development.** Version 0.3.0. The API is not yet stable and will change
