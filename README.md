@@ -49,8 +49,10 @@ plugin is pre-1.0 and the API is still moving.
 
 ## Getting started
 
-**https://tarinoi.app/docs/plugins/unreal.html**: the full guide to configuration,
-bindings, events, triggers, shipping a build, and troubleshooting.
+[`Tarinoi/Docs/unreal.md`](Tarinoi/Docs/unreal.md) is the full guide to configuration,
+bindings, events, triggers, shipping a build, and troubleshooting. It is written for this
+version of the plugin and travels with the `Tarinoi/` folder. The latest version is at
+https://tarinoi.app/docs/plugins/unreal.html.
 
 In short: set the API path under **Project Settings > Plugins > Tarinoi**, set your token with
 **Tools > Tarinoi > Set API Token**, **Sync**, **Regenerate Bindings**, rebuild, then set a
@@ -58,8 +60,8 @@ level's GameMode Override to **TarinoiQuickstartGameMode** and press Play.
 
 Related:
 
-- [What the plugins do and don't do](https://tarinoi.app/docs/plugins/)
-- [Writing your own integration](https://tarinoi.app/docs/plugins/writing_your_own.html): the engine-agnostic data contract
+- [What the plugins do and don't do](Tarinoi/Docs/overview.md)
+- [Writing your own integration](Tarinoi/Docs/writing_your_own.md): the engine-agnostic data contract
 - [Adapting a plugin](https://tarinoi.app/docs/plugins/adapting.html): forking, porting, and the traps we hit
 
 ## Tests
