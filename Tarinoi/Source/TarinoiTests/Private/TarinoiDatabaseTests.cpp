@@ -39,6 +39,14 @@ void FTarinoiDatabaseSpec::Define()
 		TestFalse("null", FTarinoiDatabase::Acquire(FString()).IsValid());
 	});
 
+	It("stores empty text as empty text, not NULL", [this]()
+	{
+		FTarinoiTestDb Fixture;
+		Fixture.Db->WriteMeta(TEXT("empty"), FString());
+		TarinoiTest::Strings(*this, TEXT("type"),
+			Fixture.Db->QueryStrings(TEXT("SELECT typeof(value) FROM metadata WHERE key = 'empty'")), {TEXT("text")});
+	});
+
 	It("hands out one shared connection per file", [this]()
 	{
 		FTarinoiTestDb Fixture;

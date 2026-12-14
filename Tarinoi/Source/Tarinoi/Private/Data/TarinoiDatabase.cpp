@@ -220,7 +220,9 @@ bool FTarinoiDatabase::Prepare(const TCHAR* Sql, const FTarinoiSqlArgs& Args, FS
 			bBound = OutStatement.SetBindingValueByIndex(Binding, Arg.Float);
 			break;
 		case FTarinoiSqlValue::EType::Text:
-			bBound = OutStatement.SetBindingValueByIndex(Binding, Arg.Text);
+			// Through const TCHAR*: from 5.9 the FString overload goes via FStringView, and an
+			// empty FString's null buffer reaches sqlite3_bind_text as NULL rather than ''.
+			bBound = OutStatement.SetBindingValueByIndex(Binding, *Arg.Text);
 			break;
 		}
 

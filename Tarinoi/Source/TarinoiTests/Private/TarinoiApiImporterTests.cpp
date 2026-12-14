@@ -377,7 +377,11 @@ void FTarinoiApiImporterSpec::Define()
 		{
 			Server->Respond(FString::Printf(TEXT("{\"document_id\":\"d1\",\"collection_id\":\"c1\",\"layer_id\":\"%s\",\"update_key\":1}"), TarinoiLayerFilter::MainLayer));
 			Sync(Server.ToSharedRef(), *Fixture);
-			TestEqualSensitive("payload", Fixture->VisiblePayloads()[0], FString(TEXT("{}")));
+			const TArray<FString> Payloads = Fixture->VisiblePayloads();
+			if (TestEqual("rows", Payloads.Num(), 1))
+			{
+				TestEqualSensitive("payload", Payloads[0], FString(TEXT("{}")));
+			}
 		});
 
 		It("understands flags sent as numbers or strings", [this]()
